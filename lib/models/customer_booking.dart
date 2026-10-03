@@ -21,6 +21,8 @@ class CustomerBooking {
     String? paymentStatus,
     List<PaymentTransaction>? paymentHistory,
     DateTime? createdAt,
+    this.completedAt,
+    this.isArchived = false,
   }) : vehicle =
            vehicle ??
            (brand.isNotEmpty || model.isNotEmpty
@@ -30,7 +32,11 @@ class CustomerBooking {
        paymentHistory = paymentHistory ?? [],
        createdAt = createdAt ?? DateTime.now(),
        _explicitServiceStatus = serviceStatus,
-       _explicitPaymentStatus = paymentStatus;
+       _explicitPaymentStatus = paymentStatus {
+    if ((serviceStatus == 'Completed') && completedAt == null) {
+      completedAt = DateTime.now();
+    }
+  }
 
   final String id;
   String customerName;
@@ -48,6 +54,8 @@ class CustomerBooking {
   String? _explicitPaymentStatus;
   List<PaymentTransaction> paymentHistory;
   DateTime createdAt;
+  DateTime? completedAt;
+  bool isArchived;
 
   double get totalAmount =>
       services.fold<double>(0.0, (sum, item) => sum + item.price);
@@ -79,7 +87,21 @@ class CustomerBooking {
   }
 
   set serviceStatus(String status) {
-    _explicitServiceStatus = status == 'In-Progress' ? 'In Progress' : status;
+    final normalized = status == 'In-Progress' ? 'In Progress' : status;
+    _explicitServiceStatus = normalized;
+    if (normalized == 'Completed' && completedAt == null) {
+      completedAt = DateTime.now();
+    }
+  }
+
+  // Automatic archive rule:
+  // If explicitly archived OR completed >= 3 days ago, automatically treated as archived
+  bool get isAutoArchived {
+    if (isArchived) return true;
+    if (serviceStatus == 'Completed' && completedAt != null) {
+      return DateTime.now().difference(completedAt!).inDays >= 3;
+    }
+    return false;
   }
 
   // Payment Status: Unpaid, Partially Paid, Fully Paid
@@ -188,6 +210,8 @@ class CustomerBooking {
     'service_status': serviceStatus,
     'payment_status': paymentStatus,
     'created_at': createdAt.toIso8601String(),
+    'completed_at': completedAt?.toIso8601String(),
+    'is_archived': isArchived,
     'services': services.map((s) => s.toMap()).toList(),
     'payment_history': paymentHistory.map((p) => p.toMap()).toList(),
   };
@@ -209,6 +233,10 @@ class CustomerBooking {
     createdAt: map['created_at'] != null
         ? DateTime.tryParse(map['created_at'])
         : null,
+    completedAt: map['completed_at'] != null
+        ? DateTime.tryParse(map['completed_at'])
+        : null,
+    isArchived: map['is_archived'] ?? false,
     services:
         (map['services'] as List<dynamic>?)
             ?.map((e) => ServiceItem.fromMap(Map<String, dynamic>.from(e)))

@@ -158,6 +158,34 @@ class ReceiptScreen extends StatelessWidget {
           ),
         ),
         const SizedBox(height: 16),
+        FilledButton.icon(
+          onPressed: () {
+            ScaffoldMessenger.of(context).showSnackBar(
+              const SnackBar(
+                content: Text('E-Receipt ready to print or capture!'),
+                backgroundColor: AppColors.success,
+              ),
+            );
+          },
+          icon: const Icon(Icons.print_outlined),
+          label: const Text('Print / Share Receipt'),
+          style: FilledButton.styleFrom(
+            backgroundColor: AppColors.burgundy,
+            minimumSize: const Size.fromHeight(48),
+            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+          ),
+        ),
+        const SizedBox(height: 10),
+        OutlinedButton(
+          onPressed: () => Navigator.pop(context),
+          style: OutlinedButton.styleFrom(
+            foregroundColor: AppColors.ink,
+            minimumSize: const Size.fromHeight(44),
+            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+          ),
+          child: const Text('Back to Service Details'),
+        ),
+        const SizedBox(height: 14),
         const Text(
           'Please take a photo or screenshot of this electronic receipt for customer validation and warranty.',
           textAlign: TextAlign.center,

@@ -15,6 +15,7 @@ class StatusBadge extends StatelessWidget {
       case 'in-progress':
       case 'in progress':
       case 'inprogress':
+      case 'working':
         bg = AppColors.statusInProgressBg;
         fg = AppColors.statusInProgressText;
         break;

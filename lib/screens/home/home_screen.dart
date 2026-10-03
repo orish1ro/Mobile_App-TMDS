@@ -4,9 +4,6 @@ import '../../core/theme/app_colors.dart';
 import '../../widgets/app_drawer.dart';
 import '../dashboard/dashboard_screen.dart';
 import '../module/module_screen.dart';
-import '../profile/profile_screen.dart';
-import '../reports/reports_screen.dart';
-import '../settings/settings_screen.dart';
 
 class HomeScreen extends StatefulWidget {
   const HomeScreen({this.initialIndex = 0, super.key});

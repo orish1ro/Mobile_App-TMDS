@@ -9,6 +9,7 @@ class ServiceItem {
     this.commissionRate = 0.40,
     this.commissionPaid = false,
     this.completedAt,
+    this.customEmployeeShare,
   }) : assignedEmployee = (assignedEmployee.isNotEmpty
            ? assignedEmployee
            : (assignedWorkers != null && assignedWorkers.isNotEmpty
@@ -23,16 +24,19 @@ class ServiceItem {
   double commissionRate; // 40% = 0.40
   bool commissionPaid;
   DateTime? completedAt;
+  double? customEmployeeShare;
 
   // Compatibility getter in case old code looks for assignedWorkers
   List<String> get assignedWorkers =>
       assignedEmployee.isNotEmpty ? [assignedEmployee] : [];
 
   // Individual service commission calculations:
-  // Employee receives 40% of the service price
-  double get employeeShare => price * commissionRate;
-  // Business/Owner receives 60% of the service price
-  double get ownerShare => price * (1.0 - commissionRate);
+  // Employee receives customEmployeeShare or 40% of the service price
+  double get employeeShare => customEmployeeShare ?? (price * commissionRate);
+  set employeeShare(double value) => customEmployeeShare = value;
+
+  // Business/Owner receives remaining service price
+  double get ownerShare => price > employeeShare ? price - employeeShare : price * (1.0 - commissionRate);
 
   String get commissionStatus => commissionPaid ? 'Paid' : 'Unpaid';
 
@@ -45,6 +49,7 @@ class ServiceItem {
     'commission_rate': commissionRate,
     'commission_paid': commissionPaid,
     'completed_at': completedAt?.toIso8601String(),
+    'custom_employee_share': customEmployeeShare,
   };
 
   factory ServiceItem.fromMap(Map<String, dynamic> map) => ServiceItem(
@@ -62,6 +67,7 @@ class ServiceItem {
     completedAt: map['completed_at'] != null
         ? DateTime.tryParse(map['completed_at'])
         : null,
+    customEmployeeShare: (map['custom_employee_share'] as num?)?.toDouble(),
   );
 
   ServiceItem copyWith({
@@ -73,6 +79,7 @@ class ServiceItem {
     double? commissionRate,
     bool? commissionPaid,
     DateTime? completedAt,
+    double? customEmployeeShare,
   }) {
     return ServiceItem(
       id: id ?? this.id,
@@ -83,6 +90,7 @@ class ServiceItem {
       commissionRate: commissionRate ?? this.commissionRate,
       commissionPaid: commissionPaid ?? this.commissionPaid,
       completedAt: completedAt ?? this.completedAt,
+      customEmployeeShare: customEmployeeShare ?? this.customEmployeeShare,
     );
   }
 }

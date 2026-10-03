@@ -26,6 +26,8 @@ class _AddCustomerScreenState extends State<AddCustomerScreen> {
   final _plateController = TextEditingController();
   final _colorController = TextEditingController();
   final _notesController = TextEditingController();
+  final _customBrandController = TextEditingController();
+  final _customModelController = TextEditingController();
 
   String _selectedBrand = 'Toyota';
   String _selectedModel = 'Fortuner';
@@ -42,6 +44,7 @@ class _AddCustomerScreenState extends State<AddCustomerScreen> {
     'Subaru',
     'Suzuki',
     'Other',
+    'Others',
   ];
 
   final Map<String, List<String>> _modelsByBrand = {
@@ -75,6 +78,8 @@ class _AddCustomerScreenState extends State<AddCustomerScreen> {
     _plateController.dispose();
     _colorController.dispose();
     _notesController.dispose();
+    _customBrandController.dispose();
+    _customModelController.dispose();
     _paymentInputController.dispose();
     super.dispose();
   }
@@ -107,10 +112,14 @@ class _AddCustomerScreenState extends State<AddCustomerScreen> {
     if (brand == null) return;
     setState(() {
       _selectedBrand = brand;
-      final models = _modelsByBrand[brand];
-      _selectedModel = (models != null && models.isNotEmpty)
-          ? models.first
-          : 'Standard';
+      if (brand == 'Other' || brand == 'Others') {
+        _selectedModel = 'Other';
+      } else {
+        final models = _modelsByBrand[brand];
+        _selectedModel = (models != null && models.isNotEmpty)
+            ? models.first
+            : 'Standard';
+      }
     });
   }
 
@@ -126,6 +135,7 @@ class _AddCustomerScreenState extends State<AddCustomerScreen> {
     String? selectedMasterServiceId;
     final customNameController = TextEditingController();
     final customPriceController = TextEditingController();
+    final customWorkerController = TextEditingController();
     String? assignedEmpName;
     String selectedRoleFilter = 'All roles';
 
@@ -181,7 +191,7 @@ class _AddCustomerScreenState extends State<AddCustomerScreen> {
                         ),
                         const SizedBox(height: 6),
                         DropdownButtonFormField<String>(
-                          value: selectedMasterServiceId,
+                          initialValue: selectedMasterServiceId,
                           hint: const Text('Choose standard service...'),
                           isExpanded: true,
                           decoration: const InputDecoration(
@@ -190,17 +200,41 @@ class _AddCustomerScreenState extends State<AddCustomerScreen> {
                               vertical: 10,
                             ),
                           ),
-                          items: masterServices.map((ms) {
-                            return DropdownMenuItem(
-                              value: ms.id,
-                              child: Text(
-                                '${ms.name} (₱${ms.defaultPrice.toStringAsFixed(0)})',
-                                overflow: TextOverflow.ellipsis,
+                          items: [
+                            ...masterServices.map((ms) {
+                              return DropdownMenuItem(
+                                value: ms.id,
+                                child: Text(
+                                  '${ms.name} (₱${ms.defaultPrice.toStringAsFixed(0)})',
+                                  overflow: TextOverflow.ellipsis,
+                                ),
+                              );
+                            }),
+                            const DropdownMenuItem(
+                              value: 'other_service',
+                              child: Row(
+                                children: [
+                                  Icon(Icons.edit_note, size: 18, color: AppColors.burgundy),
+                                  SizedBox(width: 6),
+                                  Text(
+                                    'Others (Type Custom Service...)',
+                                    style: TextStyle(
+                                      fontWeight: FontWeight.w700,
+                                      color: AppColors.burgundy,
+                                    ),
+                                  ),
+                                ],
                               ),
-                            );
-                          }).toList(),
+                            ),
+                          ],
                           onChanged: (id) {
-                            if (id != null) {
+                            if (id == 'other_service') {
+                              setDialogState(() {
+                                selectedMasterServiceId = 'other_service';
+                                customNameController.clear();
+                                customPriceController.clear();
+                              });
+                            } else if (id != null) {
                               final ms = masterServices.firstWhere(
                                 (item) => item.id == id,
                               );
@@ -237,27 +271,49 @@ class _AddCustomerScreenState extends State<AddCustomerScreen> {
                         const SizedBox(height: 14),
                       ],
 
-                      // Service Name
-                      const Text(
-                        'Service Name',
-                        style: TextStyle(
-                          fontWeight: FontWeight.w700,
-                          fontSize: 12,
-                          color: AppColors.muted,
+                      // Box where user can type when "Others" is selected or when entering custom service
+                      if (selectedMasterServiceId == 'other_service') ...[
+                        const Text(
+                          'Specify Custom Service Name *',
+                          style: TextStyle(
+                            fontWeight: FontWeight.w700,
+                            fontSize: 12,
+                            color: AppColors.burgundy,
+                          ),
                         ),
-                      ),
-                      const SizedBox(height: 6),
-                      TextField(
-                        controller: customNameController,
-                        decoration: const InputDecoration(
-                          hintText: 'e.g. Detailing, Full Body Paint...',
+                        const SizedBox(height: 6),
+                        TextField(
+                          controller: customNameController,
+                          autofocus: true,
+                          decoration: const InputDecoration(
+                            hintText: 'Type custom service name here...',
+                            prefixIcon: Icon(Icons.edit, size: 18, color: AppColors.burgundy),
+                          ),
                         ),
-                      ),
-                      const SizedBox(height: 14),
+                        const SizedBox(height: 14),
+                      ] else ...[
+                        // Service Name
+                        const Text(
+                          'Service Name',
+                          style: TextStyle(
+                            fontWeight: FontWeight.w700,
+                            fontSize: 12,
+                            color: AppColors.muted,
+                          ),
+                        ),
+                        const SizedBox(height: 6),
+                        TextField(
+                          controller: customNameController,
+                          decoration: const InputDecoration(
+                            hintText: 'e.g. Detailing, Full Body Paint...',
+                          ),
+                        ),
+                        const SizedBox(height: 14),
+                      ],
 
                       // Service Price (Snapshot)
                       const Text(
-                        'Service Price Snapshot (₱)',
+                        'Service Price Snapshot (₱) *',
                         style: TextStyle(
                           fontWeight: FontWeight.w700,
                           fontSize: 12,
@@ -272,6 +328,7 @@ class _AddCustomerScreenState extends State<AddCustomerScreen> {
                           prefixText: '₱ ',
                           hintText: '0',
                         ),
+                        onChanged: (_) => setDialogState(() {}),
                       ),
                       const SizedBox(height: 16),
                       const Divider(),
@@ -294,7 +351,7 @@ class _AddCustomerScreenState extends State<AddCustomerScreen> {
                       const SizedBox(height: 8),
 
                       DropdownButtonFormField<String>(
-                        value: selectedRoleFilter,
+                        initialValue: selectedRoleFilter,
                         decoration: const InputDecoration(
                           labelText: 'Filter role',
                           prefixIcon: Icon(Icons.filter_alt_outlined),
@@ -322,7 +379,7 @@ class _AddCustomerScreenState extends State<AddCustomerScreen> {
                         const Padding(
                           padding: EdgeInsets.symmetric(vertical: 8),
                           child: Text(
-                            'No employees found for this role. Add employees in the Employees section.',
+                            'No employees found for this role. Add employees in the Employees section or select Others.',
                             style: TextStyle(
                               color: AppColors.muted,
                               fontSize: 12,
@@ -331,7 +388,7 @@ class _AddCustomerScreenState extends State<AddCustomerScreen> {
                         )
                       else
                         DropdownButtonFormField<String>(
-                          value: assignedEmpName,
+                          initialValue: assignedEmpName,
                           hint: const Text('Select Assigned Employee'),
                           isExpanded: true,
                           decoration: const InputDecoration(
@@ -341,18 +398,38 @@ class _AddCustomerScreenState extends State<AddCustomerScreen> {
                               vertical: 10,
                             ),
                           ),
-                          items: filteredEmployees.map((emp) {
-                            return DropdownMenuItem(
-                              value: emp.name,
-                              child: Text(
-                                '${emp.name} (${emp.role})',
-                                overflow: TextOverflow.ellipsis,
-                              ),
-                            );
-                          }).toList(),
+                          items: [
+                            ...filteredEmployees.map((emp) {
+                              return DropdownMenuItem(
+                                value: emp.name,
+                                child: Text(
+                                  '${emp.name} (${emp.role})',
+                                  overflow: TextOverflow.ellipsis,
+                                ),
+                              );
+                            }),
+                            const DropdownMenuItem(
+                              value: 'other_worker',
+                              child: Text('Others (Type custom worker name...)'),
+                            ),
+                          ],
                           onChanged: (val) =>
                               setDialogState(() => assignedEmpName = val),
                         ),
+
+                      // Box where user can type custom worker name if "Others" selected
+                      if (assignedEmpName == 'other_worker') ...[
+                        const SizedBox(height: 10),
+                        TextField(
+                          controller: customWorkerController,
+                          autofocus: true,
+                          decoration: const InputDecoration(
+                            labelText: 'Specify Custom Worker Name *',
+                            hintText: 'Enter worker name',
+                            prefixIcon: Icon(Icons.badge_outlined),
+                          ),
+                        ),
+                      ],
 
                       const SizedBox(height: 14),
 
@@ -361,7 +438,7 @@ class _AddCustomerScreenState extends State<AddCustomerScreen> {
                         builder: (ctx) {
                           final p =
                               double.tryParse(
-                                customPriceController.text.trim(),
+                                customPriceController.text.trim().replaceAll(',', ''),
                               ) ??
                               0.0;
                           final empShare = p * 0.40;
@@ -436,12 +513,13 @@ class _AddCustomerScreenState extends State<AddCustomerScreen> {
                   onPressed: () {
                     final name = customNameController.text.trim();
                     final price =
-                        double.tryParse(customPriceController.text.trim()) ??
+                        double.tryParse(customPriceController.text.trim().replaceAll(',', '')) ??
                         0.0;
                     if (name.isEmpty) {
                       ScaffoldMessenger.of(context).showSnackBar(
                         const SnackBar(
                           content: Text('Please enter a service name'),
+                          backgroundColor: Colors.redAccent,
                         ),
                       );
                       return;
@@ -449,16 +527,22 @@ class _AddCustomerScreenState extends State<AddCustomerScreen> {
                     if (price <= 0) {
                       ScaffoldMessenger.of(context).showSnackBar(
                         const SnackBar(
-                          content: Text('Please enter a valid service price'),
+                          content: Text('Please enter a valid positive service price'),
+                          backgroundColor: Colors.redAccent,
                         ),
                       );
                       return;
                     }
 
+                    final worker = (assignedEmpName == 'other_worker' &&
+                            customWorkerController.text.trim().isNotEmpty)
+                        ? customWorkerController.text.trim()
+                        : (assignedEmpName ?? 'Unassigned');
+
                     final empRole = employees
                         .firstWhere(
-                          (e) => e.name == assignedEmpName,
-                          orElse: () => Employee(name: '', role: '', phone: ''),
+                          (e) => e.name == worker,
+                          orElse: () => Employee(name: '', role: 'Specialist', phone: ''),
                         )
                         .role;
 
@@ -468,7 +552,7 @@ class _AddCustomerScreenState extends State<AddCustomerScreen> {
                           id: 'srv_${DateTime.now().millisecondsSinceEpoch}',
                           name: name,
                           price: price,
-                          assignedEmployee: assignedEmpName ?? 'Unassigned',
+                          assignedEmployee: worker,
                           employeeRole: empRole,
                           commissionRate: 0.40,
                           commissionPaid: false,
@@ -503,6 +587,42 @@ class _AddCustomerScreenState extends State<AddCustomerScreen> {
       return;
     }
 
+    if (_phoneController.text.trim().isEmpty) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Please enter Customer Phone Number'),
+          backgroundColor: AppColors.burgundy,
+        ),
+      );
+      setState(() => _currentStep = 0);
+      return;
+    }
+
+    final isBrandOther = _selectedBrand == 'Other' || _selectedBrand == 'Others';
+    final isModelOther = _selectedModel == 'Other' || _selectedModel == 'Others';
+
+    if (isBrandOther && _customBrandController.text.trim().isEmpty) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Please specify the custom vehicle brand'),
+          backgroundColor: AppColors.burgundy,
+        ),
+      );
+      setState(() => _currentStep = 0);
+      return;
+    }
+
+    if (isModelOther && _customModelController.text.trim().isEmpty) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Please specify the custom vehicle model'),
+          backgroundColor: AppColors.burgundy,
+        ),
+      );
+      setState(() => _currentStep = 0);
+      return;
+    }
+
     if (_selectedServices.isEmpty) {
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(
@@ -516,43 +636,81 @@ class _AddCustomerScreenState extends State<AddCustomerScreen> {
       return;
     }
 
-    final newBooking = CustomerBooking(
-      id: 'book_${DateTime.now().millisecondsSinceEpoch}',
-      customerName: _nameController.text.trim(),
-      phone: _phoneController.text.trim(),
-      address: _addressController.text.trim(),
-      brand: _selectedBrand,
-      model: _selectedModel,
-      plateNumber: _plateController.text.trim(),
-      color: _colorController.text.trim(),
-      notes: _notesController.text.trim(),
-      services: List.from(_selectedServices),
-      actualAmountPaid: 0.0,
-      serviceStatus: calculatedServiceStatus,
-      paymentStatus: calculatedPaymentStatus,
-    );
-
-    // If downpayment or initial payment entered, record transaction with generated reference number
-    if (enteredPayment > 0) {
-      newBooking.recordPayment(
-        enteredPayment,
-        method: 'Cash',
-        note: 'Initial Payment / Downpayment',
+    if (enteredPayment < 0) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Payment amount cannot be negative'),
+          backgroundColor: Colors.redAccent,
+        ),
       );
+      return;
     }
 
-    AppData.instance.addBooking(newBooking);
-
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(
-        content: Text(
-          'Customer & Services saved successfully for ${newBooking.customerName}!',
+    if (enteredPayment > totalDue) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            'Payment amount (₱${enteredPayment.toStringAsFixed(0)}) cannot exceed total amount due (₱${totalDue.toStringAsFixed(0)})',
+          ),
+          backgroundColor: Colors.redAccent,
         ),
-        backgroundColor: AppColors.success,
-      ),
-    );
+      );
+      return;
+    }
 
-    Navigator.pop(context, true);
+    try {
+      final finalBrand = isBrandOther && _customBrandController.text.trim().isNotEmpty
+          ? _customBrandController.text.trim()
+          : _selectedBrand;
+      final finalModel = isModelOther && _customModelController.text.trim().isNotEmpty
+          ? _customModelController.text.trim()
+          : _selectedModel;
+
+      final newBooking = CustomerBooking(
+        id: 'book_${DateTime.now().millisecondsSinceEpoch}',
+        customerName: _nameController.text.trim(),
+        phone: _phoneController.text.trim(),
+        address: _addressController.text.trim(),
+        brand: finalBrand,
+        model: finalModel,
+        plateNumber: _plateController.text.trim(),
+        color: _colorController.text.trim(),
+        notes: _notesController.text.trim(),
+        services: List.from(_selectedServices),
+        actualAmountPaid: 0.0,
+        serviceStatus: calculatedServiceStatus,
+        paymentStatus: calculatedPaymentStatus,
+      );
+
+      // If downpayment or initial payment entered, record transaction with generated reference number
+      if (enteredPayment > 0) {
+        newBooking.recordPayment(
+          enteredPayment,
+          method: 'Cash',
+          note: 'Initial Payment / Downpayment',
+        );
+      }
+
+      AppData.instance.addBooking(newBooking);
+
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            'Customer & Services saved successfully for ${newBooking.customerName}!',
+          ),
+          backgroundColor: AppColors.success,
+        ),
+      );
+
+      Navigator.pop(context, true);
+    } catch (e) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text('Error saving customer booking: $e'),
+          backgroundColor: Colors.redAccent,
+        ),
+      );
+    }
   }
 
   @override
@@ -575,7 +733,7 @@ class _AddCustomerScreenState extends State<AddCustomerScreen> {
           ),
           title: const Text(
             'Add Customer & Service',
-            style: const TextStyle(
+            style: TextStyle(
               color: AppColors.ink,
               fontWeight: FontWeight.w800,
               fontSize: 18,
@@ -584,7 +742,9 @@ class _AddCustomerScreenState extends State<AddCustomerScreen> {
         ),
         body: _currentStep == 0
             ? _buildCustomerDetailsStep()
-            : _buildServiceDetailsStep(),
+            : _currentStep == 1
+            ? _buildServiceDetailsStep()
+            : _buildReviewSummaryStep(),
       ),
     );
   }
@@ -609,7 +769,7 @@ class _AddCustomerScreenState extends State<AddCustomerScreen> {
                   vertical: 4,
                 ),
                 decoration: BoxDecoration(
-                  color: AppColors.burgundy.withOpacity(0.1),
+                  color: AppColors.burgundy.withValues(alpha: 0.1),
                   borderRadius: BorderRadius.circular(6),
                 ),
                 child: const Text(
@@ -708,7 +868,7 @@ class _AddCustomerScreenState extends State<AddCustomerScreen> {
                     ),
                     const SizedBox(height: 6),
                     DropdownButtonFormField<String>(
-                      value: _selectedBrand,
+                      initialValue: _selectedBrand,
                       decoration: const InputDecoration(
                         contentPadding: EdgeInsets.symmetric(
                           horizontal: 12,
@@ -722,6 +882,24 @@ class _AddCustomerScreenState extends State<AddCustomerScreen> {
                           .toList(),
                       onChanged: _onBrandChanged,
                     ),
+                    if (_selectedBrand == 'Other' || _selectedBrand == 'Others') ...[
+                      const SizedBox(height: 8),
+                      TextFormField(
+                        controller: _customBrandController,
+                        autofocus: true,
+                        decoration: const InputDecoration(
+                          labelText: 'Specify Custom Brand *',
+                          hintText: 'Enter custom brand name',
+                          contentPadding: EdgeInsets.symmetric(
+                            horizontal: 12,
+                            vertical: 14,
+                          ),
+                        ),
+                        validator: (val) => val == null || val.trim().isEmpty
+                            ? 'Please specify brand'
+                            : null,
+                      ),
+                    ],
                   ],
                 ),
               ),
@@ -740,7 +918,7 @@ class _AddCustomerScreenState extends State<AddCustomerScreen> {
                     ),
                     const SizedBox(height: 6),
                     DropdownButtonFormField<String>(
-                      value: currentModels.contains(_selectedModel)
+                      initialValue: currentModels.contains(_selectedModel)
                           ? _selectedModel
                           : currentModels.first,
                       decoration: const InputDecoration(
@@ -758,6 +936,24 @@ class _AddCustomerScreenState extends State<AddCustomerScreen> {
                         if (val != null) setState(() => _selectedModel = val);
                       },
                     ),
+                    if (_selectedModel == 'Other' || _selectedModel == 'Others') ...[
+                      const SizedBox(height: 8),
+                      TextFormField(
+                        controller: _customModelController,
+                        autofocus: true,
+                        decoration: const InputDecoration(
+                          labelText: 'Specify Custom Model *',
+                          hintText: 'Enter custom model name',
+                          contentPadding: EdgeInsets.symmetric(
+                            horizontal: 12,
+                            vertical: 14,
+                          ),
+                        ),
+                        validator: (val) => val == null || val.trim().isEmpty
+                            ? 'Please specify model'
+                            : null,
+                      ),
+                    ],
                   ],
                 ),
               ),

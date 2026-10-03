@@ -4,6 +4,7 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 import '../models/customer.dart';
 import '../models/customer_booking.dart';
 import '../models/employee.dart';
+import '../models/employee_payout.dart';
 import '../models/material.dart';
 import '../models/payment.dart';
 import '../models/service_item.dart';
@@ -22,22 +23,157 @@ class MasterService {
   final double defaultPrice;
   final String category; // e.g. 'Detailer', 'Painter', 'Technician'
   final String description;
+
+  Map<String, dynamic> toMap() => {
+    'id': id,
+    'name': name,
+    'default_price': defaultPrice,
+    'category': category,
+    'description': description,
+  };
+
+  factory MasterService.fromMap(Map<String, dynamic> map) => MasterService(
+    id: map['id']?.toString() ?? '',
+    name: map['name'] ?? '',
+    defaultPrice: (map['default_price'] as num?)?.toDouble() ?? 0.0,
+    category: map['category'] ?? '',
+    description: map['description'] ?? '',
+  );
 }
 
 class AppData extends ChangeNotifier {
+  bool isLoading = true;
+
   AppData._() {
     _initMasterServices();
-    _initReferenceData();
   }
   static final instance = AppData._();
+
+  Future<void> initializeFromSupabase() async {
+    isLoading = true;
+    notifyListeners();
+    try {
+      final client = Supabase.instance.client;
+      
+      // Load bookings
+      try {
+        final bRes = await client.from('bookings').select();
+        bookings.clear();
+        for (final map in bRes) {
+          bookings.add(CustomerBooking.fromMap(map));
+        }
+      } catch (e) {
+        debugPrint('Supabase load bookings error: $e');
+      }
+
+      // Load employees
+      try {
+        final eRes = await client.from('employees').select();
+        employees.clear();
+        for (final map in eRes) {
+          employees.add(Employee.fromMap(map));
+        }
+      } catch (e) {
+        debugPrint('Supabase load employees error: $e');
+      }
+
+      // Load materials
+      try {
+        final mRes = await client.from('materials').select();
+        materials.clear();
+        for (final map in mRes) {
+          materials.add(MaterialItem.fromMap(map));
+        }
+      } catch (e) {
+        debugPrint('Supabase load materials error: $e');
+      }
+
+      // Load payouts
+      try {
+        final pRes = await client.from('employee_payouts').select();
+        employeePayouts.clear();
+        for (final map in pRes) {
+          employeePayouts.add(EmployeePayout.fromMap(map));
+        }
+      } catch (e) {
+        debugPrint('Supabase load payouts error: $e');
+      }
+
+      // Load master services if table exists
+      try {
+        final msRes = await client.from('master_services').select();
+        if (msRes.isNotEmpty) {
+          masterServices.clear();
+          for (final map in msRes) {
+            masterServices.add(MasterService.fromMap(map));
+          }
+        }
+      } catch (e) {
+        debugPrint('master_services query note: $e');
+      }
+
+      // Populate customers & payments derived from bookings
+      customers.clear();
+      payments.clear();
+      for (final booking in bookings) {
+        customers.add(
+          Customer(
+            id: booking.id,
+            name: booking.customerName,
+            phone: booking.phone,
+            address: booking.address,
+            vehicle: booking.vehicleDisplay,
+            plateNumber: booking.plateNumber,
+            color: booking.color,
+            notes: booking.notes,
+          ),
+        );
+        payments.add(
+          Payment(
+            id: 'payment-${booking.id}',
+            bookingId: booking.id,
+            customer: booking.customerName,
+            service: booking.servicesSummary,
+            total: booking.totalAmount,
+            paid: booking.actualAmountPaid,
+          ),
+        );
+      }
+
+    } catch (e) {
+      debugPrint('Supabase initialize overall error: $e');
+    }
+    isLoading = false;
+    notifyListeners();
+  }
+
+  void clearData() {
+    bookings.clear();
+    customers.clear();
+    materials.clear();
+    payments.clear();
+    employeePayouts.clear();
+    employees.clear();
+    notifyListeners();
+  }
 
   // Clean initial state: Starts completely empty as requested
   final List<CustomerBooking> bookings = [];
   List<CustomerBooking> get services => bookings;
+
+  // Active bookings (excludes completed services auto-archived after 3 days)
+  List<CustomerBooking> get activeBookings =>
+      bookings.where((b) => !b.isAutoArchived).toList();
+
+  // Archived bookings (completed >= 3 days or explicitly archived)
+  List<CustomerBooking> get archivedBookings =>
+      bookings.where((b) => b.isAutoArchived).toList();
+
   final List<Customer> customers = [];
   final List<Employee> employees = [];
   final List<MaterialItem> materials = [];
   final List<Payment> payments = [];
+  final List<EmployeePayout> employeePayouts = [];
 
   // Master Services Catalog (Price snapshots are copied from here)
   final List<MasterService> masterServices = [];
@@ -90,140 +226,25 @@ class AppData extends ChangeNotifier {
     ]);
   }
 
-  void _initReferenceData() {
-    employees.addAll([
-      Employee(
-        name: 'Ashuri Alonzo',
-        role: 'Master Detailer',
-        phone: '0917 888 1234',
-      ),
-      Employee(
-        name: 'Juan Dela Cruz',
-        role: 'Car Detailer',
-        phone: '0912 345 6789',
-      ),
-      Employee(
-        name: 'Jose Dela Cruz',
-        role: 'Car Painter',
-        phone: '0918 777 4321',
-      ),
-      Employee(name: 'Ambot', role: 'Purchaser', phone: '0919 666 9876'),
-    ]);
+  void addMasterService(MasterService service) {
+    masterServices.add(service);
+    notifyListeners();
+    _safeSupabaseSyncMasterService(service);
+  }
 
-    final sampleBookings = [
-      CustomerBooking(
-        id: 'book-001',
-        customerName: 'Mario Antonio Alano',
-        phone: '0917 123 4567',
-        address: 'Quezon City',
-        brand: 'Toyota',
-        model: 'Fortuner',
-        plateNumber: 'ABC 123',
-        color: 'Black',
-        services: [
-          ServiceItem(
-            id: 'service-001',
-            name: 'Exterior Detailing',
-            price: 4500,
-            assignedEmployee: 'Juan Dela Cruz',
-            employeeRole: 'Car Detailer',
-          ),
-        ],
-        actualAmountPaid: 2250,
-        serviceStatus: 'In Progress',
-        paymentStatus: 'Partially Paid',
-      ),
-      CustomerBooking(
-        id: 'book-002',
-        customerName: 'Glenn Gomez',
-        phone: '0918 234 5678',
-        address: 'Pasig City',
-        brand: 'Mitsubishi',
-        model: 'Mirage',
-        plateNumber: 'XYZ 987',
-        color: 'Red',
-        services: [
-          ServiceItem(
-            id: 'service-002',
-            name: 'Exterior Detailing',
-            price: 1200,
-            assignedEmployee: 'Ashuri Alonzo',
-            employeeRole: 'Master Detailer',
-          ),
-        ],
-        serviceStatus: 'Pending',
-        paymentStatus: 'Unpaid',
-      ),
-      CustomerBooking(
-        id: 'book-003',
-        customerName: 'Anabelle Santos',
-        phone: '0919 345 6789',
-        address: 'Makati City',
-        brand: 'Honda',
-        model: 'Civic',
-        plateNumber: 'NQR 456',
-        color: 'White',
-        services: [
-          ServiceItem(
-            id: 'service-003',
-            name: 'Exterior Detailing',
-            price: 3500,
-            assignedEmployee: 'Jose Dela Cruz',
-            employeeRole: 'Car Painter',
-          ),
-        ],
-        actualAmountPaid: 3500,
-        serviceStatus: 'Completed',
-        paymentStatus: 'Fully Paid',
-      ),
-      CustomerBooking(
-        id: 'book-004',
-        customerName: 'Carlos De Leon',
-        phone: '0920 456 7890',
-        address: 'Taguig City',
-        brand: 'Ford',
-        model: 'Ranger',
-        plateNumber: 'LMN 567',
-        color: 'Silver',
-        services: [
-          ServiceItem(
-            id: 'service-004',
-            name: 'Exterior Detailing',
-            price: 6000,
-            assignedEmployee: 'Ashuri Alonzo',
-            employeeRole: 'Master Detailer',
-          ),
-        ],
-        actualAmountPaid: 6000,
-        serviceStatus: 'Completed',
-        paymentStatus: 'Fully Paid',
-      ),
-    ];
-
-    bookings.addAll(sampleBookings);
-    for (final booking in sampleBookings) {
-      customers.add(
-        Customer(
-          id: booking.id,
-          name: booking.customerName,
-          phone: booking.phone,
-          address: booking.address,
-          vehicle: booking.vehicleDisplay,
-          plateNumber: booking.plateNumber,
-          color: booking.color,
-        ),
-      );
-      payments.add(
-        Payment(
-          id: 'payment-${booking.id}',
-          bookingId: booking.id,
-          customer: booking.customerName,
-          service: booking.servicesSummary,
-          total: booking.totalAmount,
-          paid: booking.actualAmountPaid,
-        ),
-      );
+  void updateMasterService(MasterService service) {
+    final index = masterServices.indexWhere((item) => item.id == service.id);
+    if (index != -1) {
+      masterServices[index] = service;
+      notifyListeners();
+      _safeSupabaseSyncMasterService(service);
     }
+  }
+
+  void removeMasterService(MasterService service) {
+    masterServices.removeWhere((item) => item.id == service.id);
+    notifyListeners();
+    _safeSupabaseDelete('master_services', service.id);
   }
 
   // --- CRUD & Business Logic ---
@@ -235,35 +256,33 @@ class AppData extends ChangeNotifier {
     customers.removeWhere(
       (c) => c.name.toLowerCase() == booking.customerName.toLowerCase(),
     );
-    customers.insert(
-      0,
-      Customer(
-        id: booking.id,
-        name: booking.customerName,
-        phone: booking.phone,
-        address: booking.address,
-        vehicle: booking.vehicleDisplay,
-        plateNumber: booking.plateNumber,
-        color: booking.color,
-        notes: booking.notes,
-      ),
+    final customer = Customer(
+      id: booking.id,
+      name: booking.customerName,
+      phone: booking.phone,
+      address: booking.address,
+      vehicle: booking.vehicleDisplay,
+      plateNumber: booking.plateNumber,
+      color: booking.color,
+      notes: booking.notes,
     );
+    customers.insert(0, customer);
 
     // Record initial payment entry in payments master list
-    payments.insert(
-      0,
-      Payment(
-        id: 'pay-${booking.id}-${DateTime.now().millisecondsSinceEpoch}',
-        bookingId: booking.id,
-        customer: booking.customerName,
-        service: booking.servicesSummary,
-        total: booking.totalAmount,
-        paid: booking.actualAmountPaid,
-      ),
+    final initialPayment = Payment(
+      id: 'pay-${booking.id}-${DateTime.now().millisecondsSinceEpoch}',
+      bookingId: booking.id,
+      customer: booking.customerName,
+      service: booking.servicesSummary,
+      total: booking.totalAmount,
+      paid: booking.actualAmountPaid,
     );
+    payments.insert(0, initialPayment);
 
     notifyListeners();
     _safeSupabaseSyncBooking(booking);
+    _safeSupabaseSyncCustomer(customer);
+    _safeSupabaseSyncPayment(initialPayment);
   }
 
   void updateBooking(CustomerBooking updated) {
@@ -276,6 +295,7 @@ class AppData extends ChangeNotifier {
         payments[pIndex].total = updated.totalAmount;
         payments[pIndex].paid = updated.actualAmountPaid;
         payments[pIndex].service = updated.servicesSummary;
+        _safeSupabaseSyncPayment(payments[pIndex]);
       }
 
       notifyListeners();
@@ -304,19 +324,19 @@ class AppData extends ChangeNotifier {
     if (pIndex != -1) {
       payments[pIndex].paid = booking.actualAmountPaid;
       payments[pIndex].method = method;
+      _safeSupabaseSyncPayment(payments[pIndex]);
     } else {
-      payments.insert(
-        0,
-        Payment(
-          id: 'pay-$bookingId-${DateTime.now().millisecondsSinceEpoch}',
-          bookingId: bookingId,
-          customer: booking.customerName,
-          service: booking.servicesSummary,
-          total: booking.totalAmount,
-          paid: booking.actualAmountPaid,
-          method: method,
-        ),
+      final newPay = Payment(
+        id: 'pay-$bookingId-${DateTime.now().millisecondsSinceEpoch}',
+        bookingId: bookingId,
+        customer: booking.customerName,
+        service: booking.servicesSummary,
+        total: booking.totalAmount,
+        paid: booking.actualAmountPaid,
+        method: method,
       );
+      payments.insert(0, newPay);
+      _safeSupabaseSyncPayment(newPay);
     }
 
     notifyListeners();
@@ -360,36 +380,111 @@ class AppData extends ChangeNotifier {
     }
   }
 
+  void updateServiceCommission({
+    required String bookingId,
+    required String serviceId,
+    required double employeeShare,
+    required bool isPaid,
+  }) {
+    final bIndex = bookings.indexWhere((b) => b.id == bookingId);
+    if (bIndex != -1) {
+      final sIndex = bookings[bIndex].services.indexWhere(
+        (s) => s.id == serviceId,
+      );
+      if (sIndex != -1) {
+        bookings[bIndex].services[sIndex].employeeShare = employeeShare;
+        bookings[bIndex].services[sIndex].commissionPaid = isPaid;
+        notifyListeners();
+        _safeSupabaseSyncBooking(bookings[bIndex]);
+      }
+    }
+  }
+
   void removeBooking(String bookingId) {
     bookings.removeWhere((b) => b.id == bookingId);
     payments.removeWhere((p) => p.bookingId == bookingId);
+    customers.removeWhere((c) => c.id == bookingId);
     notifyListeners();
+    _safeSupabaseDelete('bookings', bookingId);
+    _safeSupabaseDelete('customers', bookingId);
+  }
+
+  // --- Archiving & Retention Methods ---
+  void archiveBooking(String bookingId) {
+    final bIndex = bookings.indexWhere((b) => b.id == bookingId);
+    if (bIndex != -1) {
+      bookings[bIndex].isArchived = true;
+      notifyListeners();
+      _safeSupabaseSyncBooking(bookings[bIndex]);
+    }
+  }
+
+  void unarchiveBooking(String bookingId) {
+    final bIndex = bookings.indexWhere((b) => b.id == bookingId);
+    if (bIndex != -1) {
+      final b = bookings[bIndex];
+      b.isArchived = false;
+      if (b.completedAt != null &&
+          DateTime.now().difference(b.completedAt!).inDays >= 3) {
+        b.completedAt = DateTime.now();
+      }
+      notifyListeners();
+      _safeSupabaseSyncBooking(b);
+    }
+  }
+
+  void checkAndAutoArchive() {
+    bool changed = false;
+    final now = DateTime.now();
+    for (final b in bookings) {
+      if (b.serviceStatus == 'Completed' &&
+          b.completedAt != null &&
+          !b.isArchived) {
+        if (now.difference(b.completedAt!).inDays >= 3) {
+          b.isArchived = true;
+          changed = true;
+        }
+      }
+    }
+    if (changed) {
+      notifyListeners();
+    }
   }
 
   // --- Employees CRUD ---
   void addEmployee(Employee employee) {
     employees.add(employee);
     notifyListeners();
+    _safeSupabaseSyncEmployees();
   }
 
-  void updateEmployee(Employee employee) => notifyListeners();
+  void updateEmployee(Employee employee) {
+    notifyListeners();
+    _safeSupabaseSyncEmployees();
+  }
 
   void removeEmployee(Employee employee) {
     employees.remove(employee);
     notifyListeners();
+    _safeSupabaseDelete('employees', employee.id);
   }
 
   // --- Material Records CRUD ---
   void addMaterial(MaterialItem material) {
     materials.insert(0, material);
     notifyListeners();
+    _safeSupabaseSyncMaterial(material);
   }
 
-  void updateMaterial(MaterialItem material) => notifyListeners();
+  void updateMaterial(MaterialItem material) {
+    notifyListeners();
+    _safeSupabaseSyncMaterial(material);
+  }
 
   void removeMaterial(MaterialItem material) {
     materials.remove(material);
     notifyListeners();
+    _safeSupabaseDelete('materials', material.id);
   }
 
   // --- Employee Work Tracker & Commission Queries ---
@@ -465,6 +560,153 @@ class AppData extends ChangeNotifier {
     return total;
   }
 
+  void addEmployeeCashAdvance(
+    String employeeName,
+    double amount, {
+    DateTime? date,
+    String paymentMethod = 'Cash',
+    String referenceNumber = '',
+    String notes = '',
+    String? relatedJobName,
+  }) {
+    final index = employees.indexWhere(
+      (e) => e.name.toLowerCase() == employeeName.toLowerCase(),
+    );
+    if (index != -1) {
+      employees[index].cashAdvanceBalance += amount;
+      _safeSupabaseSyncEmployees();
+
+      final advancePayout = EmployeePayout(
+        id: 'advance_${DateTime.now().millisecondsSinceEpoch}',
+        employeeName: employeeName,
+        amount: amount,
+        date: date ?? DateTime.now(),
+        paymentMethod: paymentMethod,
+        referenceNumber: referenceNumber,
+        notes: notes.isNotEmpty
+            ? notes
+            : 'Advance payment given before job completion',
+        payoutType: 'Advance Payment',
+        paidServiceNames: relatedJobName != null ? [relatedJobName] : ['Advance Payment'],
+        paidJobCount: relatedJobName != null ? 1 : 0,
+      );
+      employeePayouts.insert(0, advancePayout);
+      notifyListeners();
+      _safeSupabaseSyncPayout(advancePayout);
+    }
+  }
+
+  void recordEmployeePayout({
+    required String employeeName,
+    required double amount,
+    required String paymentMethod,
+    DateTime? date,
+    double deductedCA = 0.0,
+    String referenceNumber = '',
+    String notes = '',
+    required List<({String bookingId, String serviceId, String serviceName})> paidItems,
+  }) {
+    for (final item in paidItems) {
+      final bIndex = bookings.indexWhere((b) => b.id == item.bookingId);
+      if (bIndex != -1) {
+        final sIndex = bookings[bIndex].services.indexWhere((s) => s.id == item.serviceId);
+        if (sIndex != -1) {
+          bookings[bIndex].services[sIndex].commissionPaid = true;
+          _safeSupabaseSyncBooking(bookings[bIndex]);
+        }
+      }
+    }
+
+    if (deductedCA > 0) {
+      final index = employees.indexWhere((e) => e.name.toLowerCase() == employeeName.toLowerCase());
+      if (index != -1) {
+        employees[index].cashAdvanceBalance -= deductedCA;
+        if (employees[index].cashAdvanceBalance < 0) {
+          employees[index].cashAdvanceBalance = 0;
+        }
+        _safeSupabaseSyncEmployees();
+      }
+    }
+
+    final payout = EmployeePayout(
+      id: 'payout_${DateTime.now().millisecondsSinceEpoch}',
+      employeeName: employeeName,
+      amount: amount,
+      date: date ?? DateTime.now(),
+      paymentMethod: paymentMethod,
+      referenceNumber: referenceNumber,
+      notes: notes,
+      payoutType: 'Commission Payout',
+      paidServiceNames: paidItems.map((e) => e.serviceName).toList(),
+      paidJobCount: paidItems.length,
+    );
+    employeePayouts.insert(0, payout);
+    notifyListeners();
+    _safeSupabaseSyncPayout(payout);
+  }
+
+  void updateEmployeePayout({
+    required String payoutId,
+    required double newAmount,
+    required DateTime newDate,
+    required String newPaymentMethod,
+    required String newReferenceNumber,
+    required String newNotes,
+  }) {
+    final index = employeePayouts.indexWhere((p) => p.id == payoutId);
+    if (index != -1) {
+      final old = employeePayouts[index];
+      if (old.isAdvance) {
+        final empIndex = employees.indexWhere(
+          (e) => e.name.toLowerCase() == old.employeeName.toLowerCase(),
+        );
+        if (empIndex != -1) {
+          final diff = newAmount - old.amount;
+          employees[empIndex].cashAdvanceBalance += diff;
+          if (employees[empIndex].cashAdvanceBalance < 0) {
+            employees[empIndex].cashAdvanceBalance = 0;
+          }
+          _safeSupabaseSyncEmployees();
+        }
+      }
+      old.amount = newAmount;
+      old.date = newDate;
+      old.paymentMethod = newPaymentMethod;
+      old.referenceNumber = newReferenceNumber;
+      old.notes = newNotes;
+      notifyListeners();
+      _safeSupabaseSyncPayout(old);
+    }
+  }
+
+  void deleteEmployeePayout(String payoutId) {
+    final index = employeePayouts.indexWhere((p) => p.id == payoutId);
+    if (index != -1) {
+      final old = employeePayouts[index];
+      if (old.isAdvance) {
+        final empIndex = employees.indexWhere(
+          (e) => e.name.toLowerCase() == old.employeeName.toLowerCase(),
+        );
+        if (empIndex != -1) {
+          employees[empIndex].cashAdvanceBalance -= old.amount;
+          if (employees[empIndex].cashAdvanceBalance < 0) {
+            employees[empIndex].cashAdvanceBalance = 0;
+          }
+          _safeSupabaseSyncEmployees();
+        }
+      }
+      employeePayouts.removeAt(index);
+      notifyListeners();
+      _safeSupabaseDelete('employee_payouts', old.id);
+    }
+  }
+
+  List<EmployeePayout> getEmployeePayoutHistory(String employeeName) {
+    return employeePayouts
+        .where((p) => p.employeeName.toLowerCase() == employeeName.toLowerCase())
+        .toList();
+  }
+
   // --- Financial & Reports Metrics ---
   double get totalServiceSales =>
       bookings.fold<double>(0.0, (sum, b) => sum + b.totalAmount);
@@ -504,12 +746,78 @@ class AppData extends ChangeNotifier {
   double get totalOwnerBusinessShare =>
       bookings.fold<double>(0.0, (sum, b) => sum + b.totalOwnerShare);
 
+  // --- Supabase Persistence Methods ---
   Future<void> _safeSupabaseSyncBooking(CustomerBooking booking) async {
     try {
       final client = Supabase.instance.client;
       await client.from('bookings').upsert(booking.toMap());
-    } catch (_) {
-      // Offline fallback
+    } catch (e) {
+      debugPrint('Supabase sync booking error: $e');
+    }
+  }
+
+  Future<void> _safeSupabaseSyncCustomer(Customer customer) async {
+    try {
+      final client = Supabase.instance.client;
+      await client.from('customers').upsert(customer.toMap());
+    } catch (e) {
+      debugPrint('Supabase sync customer error: $e');
+    }
+  }
+
+  Future<void> _safeSupabaseSyncPayment(Payment payment) async {
+    try {
+      final client = Supabase.instance.client;
+      await client.from('payments').upsert(payment.toMap());
+    } catch (e) {
+      debugPrint('Supabase sync payment error: $e');
+    }
+  }
+
+  Future<void> _safeSupabaseSyncMaterial(MaterialItem material) async {
+    try {
+      final client = Supabase.instance.client;
+      await client.from('materials').upsert(material.toMap());
+    } catch (e) {
+      debugPrint('Supabase sync material error: $e');
+    }
+  }
+
+  Future<void> _safeSupabaseSyncPayout(EmployeePayout payout) async {
+    try {
+      final client = Supabase.instance.client;
+      await client.from('employee_payouts').upsert(payout.toMap());
+    } catch (e) {
+      debugPrint('Supabase sync payout error: $e');
+    }
+  }
+
+  Future<void> _safeSupabaseSyncEmployees() async {
+    try {
+      final client = Supabase.instance.client;
+      if (employees.isNotEmpty) {
+        await client.from('employees').upsert(employees.map((e) => e.toMap()).toList());
+      }
+    } catch (e) {
+      debugPrint('Supabase sync employees error: $e');
+    }
+  }
+
+  Future<void> _safeSupabaseSyncMasterService(MasterService service) async {
+    try {
+      final client = Supabase.instance.client;
+      await client.from('master_services').upsert(service.toMap());
+    } catch (e) {
+      debugPrint('Supabase sync master service note: $e');
+    }
+  }
+
+  Future<void> _safeSupabaseDelete(String table, String id) async {
+    try {
+      final client = Supabase.instance.client;
+      await client.from(table).delete().eq('id', id);
+    } catch (e) {
+      debugPrint('Supabase delete from $table error: $e');
     }
   }
 }

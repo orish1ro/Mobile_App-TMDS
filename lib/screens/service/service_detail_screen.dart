@@ -32,48 +32,98 @@ class _ServiceDetailScreenState extends State<ServiceDetailScreen> {
   }
 
   void _saveChanges() {
-    final enteredPaid =
-        double.tryParse(_paymentController.text.replaceAll(',', '')) ??
-        _booking.actualAmountPaid;
+    final text = _paymentController.text.trim().replaceAll(',', '');
+    final enteredPaid = double.tryParse(text) ?? _booking.actualAmountPaid;
 
-    setState(() {
-      _booking.actualAmountPaid = enteredPaid;
-    });
+    if (enteredPaid < 0) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Paid amount cannot be negative'),
+          backgroundColor: Colors.redAccent,
+        ),
+      );
+      return;
+    }
 
-    AppData.instance.updateBooking(_booking);
+    if (enteredPaid > _booking.totalAmount) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            'Paid amount (₱${enteredPaid.toStringAsFixed(0)}) cannot exceed total amount due of ₱${_booking.totalAmount.toStringAsFixed(0)}',
+          ),
+          backgroundColor: Colors.redAccent,
+        ),
+      );
+      return;
+    }
 
-    ScaffoldMessenger.of(context).showSnackBar(
-      const SnackBar(
-        content: Text('Service details updated successfully!'),
-        backgroundColor: AppColors.success,
-      ),
-    );
+    try {
+      setState(() {
+        _booking.actualAmountPaid = enteredPaid;
+      });
+
+      AppData.instance.updateBooking(_booking);
+
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Service details updated successfully!'),
+          backgroundColor: AppColors.success,
+        ),
+      );
+      
+      Navigator.pop(context);
+    } catch (e) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text('Error updating service details: $e'),
+          backgroundColor: Colors.redAccent,
+        ),
+      );
+    }
   }
 
   void _changeServiceStatus(String newStatus) {
-    setState(() {
-      _booking.serviceStatus = newStatus;
-    });
-    AppData.instance.updateBookingServiceStatus(_booking.id, newStatus);
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(
-        content: Text('Service Status updated to $newStatus'),
-        backgroundColor: AppColors.burgundy,
-      ),
-    );
+    try {
+      setState(() {
+        _booking.serviceStatus = newStatus;
+      });
+      AppData.instance.updateBookingServiceStatus(_booking.id, newStatus);
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text('Service Status updated to $newStatus'),
+          backgroundColor: AppColors.burgundy,
+        ),
+      );
+    } catch (e) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text('Error updating status: $e'),
+          backgroundColor: Colors.redAccent,
+        ),
+      );
+    }
   }
 
   void _changePaymentStatus(String newStatus) {
-    setState(() {
-      _booking.paymentStatus = newStatus;
-    });
-    AppData.instance.updateBookingPaymentStatus(_booking.id, newStatus);
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(
-        content: Text('Payment Status updated to $newStatus'),
-        backgroundColor: AppColors.burgundy,
-      ),
-    );
+    try {
+      setState(() {
+        _booking.paymentStatus = newStatus;
+      });
+      AppData.instance.updateBookingPaymentStatus(_booking.id, newStatus);
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text('Payment Status updated to $newStatus'),
+          backgroundColor: AppColors.burgundy,
+        ),
+      );
+    } catch (e) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text('Error updating status: $e'),
+          backgroundColor: Colors.redAccent,
+        ),
+      );
+    }
   }
 
   // Record Installment Payment with Transaction History
@@ -186,14 +236,47 @@ class _ServiceDetailScreenState extends State<ServiceDetailScreen> {
             ),
             FilledButton(
               onPressed: () {
-                final pay = double.tryParse(amountController.text) ?? 0.0;
-                if (pay > 0) {
-                  AppData.instance.recordAdditionalPayment(
+                final text = amountController.text.trim().replaceAll(',', '');
+                final pay = double.tryParse(text) ?? 0.0;
+                if (pay <= 0) {
+                  ScaffoldMessenger.of(context).showSnackBar(
+                    const SnackBar(
+                      content: Text('Please enter a valid positive payment amount'),
+                      backgroundColor: Colors.redAccent,
+                    ),
+                  );
+                  return;
+                }
+                if (pay > _booking.balance) {
+                  ScaffoldMessenger.of(context).showSnackBar(
+                    SnackBar(
+                      content: Text(
+                        'Payment amount cannot exceed remaining balance of ₱${_booking.balance.toStringAsFixed(0)}',
+                      ),
+                      backgroundColor: Colors.redAccent,
+                    ),
+                  );
+                  return;
+                }
+
+                try {
+                  final errorMsg = AppData.instance.recordAdditionalPayment(
                     bookingId: _booking.id,
                     paymentAmount: pay,
                     method: paymentMethod,
                     note: noteController.text.trim(),
                   );
+
+                  if (errorMsg != null) {
+                    ScaffoldMessenger.of(context).showSnackBar(
+                      SnackBar(
+                        content: Text(errorMsg),
+                        backgroundColor: Colors.redAccent,
+                      ),
+                    );
+                    return;
+                  }
+
                   setState(() {
                     _paymentController.text = _booking.actualAmountPaid
                         .toStringAsFixed(0);
@@ -205,6 +288,13 @@ class _ServiceDetailScreenState extends State<ServiceDetailScreen> {
                         'Payment of ₱${pay.toStringAsFixed(0)} recorded! Remaining Balance: ₱${_booking.balance.toStringAsFixed(0)}',
                       ),
                       backgroundColor: AppColors.success,
+                    ),
+                  );
+                } catch (e) {
+                  ScaffoldMessenger.of(context).showSnackBar(
+                    SnackBar(
+                      content: Text('Failed to record payment: $e'),
+                      backgroundColor: Colors.redAccent,
                     ),
                   );
                 }
