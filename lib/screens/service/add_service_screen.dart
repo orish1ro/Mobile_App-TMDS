@@ -1,3 +1,4 @@
+import 'package:tmds_app/core/utils/currency_format.dart';
 import 'package:flutter/material.dart';
 
 import '../../core/theme/app_colors.dart';
@@ -110,84 +111,84 @@ class _AddServiceScreenState extends State<AddServiceScreen> {
 
           return Column(
             children: [
-              // Search & Filter Header
+              // Search Bar
               Padding(
-                padding: const EdgeInsets.fromLTRB(16, 12, 16, 6),
-                child: Column(
-                  children: [
-                    // Search Bar
-                    Container(
-                      decoration: BoxDecoration(
-                        color: Colors.white,
-                        borderRadius: BorderRadius.circular(10),
-                        border: Border.all(color: AppColors.border),
-                      ),
-                      child: TextField(
-                        controller: _searchController,
-                        onChanged: (_) => setState(() {}),
-                        decoration: InputDecoration(
-                          prefixIcon: const Icon(Icons.search, color: AppColors.muted),
-                          suffixIcon: _searchController.text.isNotEmpty
-                              ? IconButton(
-                                  icon: const Icon(Icons.clear, size: 18),
-                                  onPressed: () {
-                                    _searchController.clear();
-                                    setState(() {});
-                                  },
-                                )
-                              : null,
-                          hintText: 'Search service name or category...',
-                          hintStyle: const TextStyle(color: AppColors.muted, fontSize: 13),
-                          border: InputBorder.none,
-                          contentPadding: const EdgeInsets.symmetric(
-                            horizontal: 14,
-                            vertical: 12,
-                          ),
-                        ),
-                      ),
-                    ),
-                    const SizedBox(height: 10),
-
-                    // Category Filter Chips
-                    SingleChildScrollView(
-                      scrollDirection: Axis.horizontal,
-                      child: Row(
-                        children: [
-                          'All',
-                          ..._categories,
-                        ].map((cat) {
-                          final isSelected = _selectedCategoryFilter == cat;
-                          return Padding(
-                            padding: const EdgeInsets.only(right: 8),
-                            child: ChoiceChip(
-                              label: Text(cat),
-                              selected: isSelected,
-                              onSelected: (val) {
-                                if (val) {
-                                  setState(() => _selectedCategoryFilter = cat);
-                                }
+                padding: const EdgeInsets.fromLTRB(16, 12, 16, 8),
+                child: Container(
+                  decoration: BoxDecoration(
+                    color: Colors.white,
+                    borderRadius: BorderRadius.circular(10),
+                    border: Border.all(color: AppColors.border),
+                  ),
+                  child: TextField(
+                    controller: _searchController,
+                    onChanged: (_) => setState(() {}),
+                    decoration: InputDecoration(
+                      prefixIcon: const Icon(Icons.search, color: AppColors.muted),
+                      suffixIcon: _searchController.text.isNotEmpty
+                          ? IconButton(
+                              icon: const Icon(Icons.clear, size: 18),
+                              onPressed: () {
+                                _searchController.clear();
+                                setState(() {});
                               },
-                              selectedColor: AppColors.burgundy,
-                              labelStyle: TextStyle(
-                                color: isSelected ? Colors.white : AppColors.ink,
-                                fontSize: 12,
-                                fontWeight: isSelected ? FontWeight.w700 : FontWeight.w500,
-                              ),
-                              backgroundColor: Colors.white,
-                              shape: RoundedRectangleBorder(
-                                borderRadius: BorderRadius.circular(16),
-                                side: BorderSide(
-                                  color: isSelected ? AppColors.burgundy : AppColors.border,
-                                ),
-                              ),
-                            ),
-                          );
-                        }).toList(),
+                            )
+                          : null,
+                      hintText: 'Search service name or category...',
+                      hintStyle: const TextStyle(color: AppColors.muted, fontSize: 13),
+                      border: InputBorder.none,
+                      contentPadding: const EdgeInsets.symmetric(
+                        horizontal: 14,
+                        vertical: 12,
                       ),
                     ),
-                  ],
+                  ),
                 ),
               ),
+
+              // Category Filter Chips (Full width, smooth scrolling on all phones)
+              SizedBox(
+                width: double.infinity,
+                child: SingleChildScrollView(
+                  scrollDirection: Axis.horizontal,
+                  physics: const BouncingScrollPhysics(),
+                  padding: const EdgeInsets.symmetric(horizontal: 16),
+                  child: Row(
+                    children: [
+                      'All',
+                      ..._categories,
+                    ].map((cat) {
+                      final isSelected = _selectedCategoryFilter == cat;
+                      return Padding(
+                        padding: const EdgeInsets.only(right: 8),
+                        child: ChoiceChip(
+                          label: Text(cat),
+                          selected: isSelected,
+                          onSelected: (val) {
+                            if (val) {
+                              setState(() => _selectedCategoryFilter = cat);
+                            }
+                          },
+                          selectedColor: AppColors.burgundy,
+                          labelStyle: TextStyle(
+                            color: isSelected ? Colors.white : AppColors.ink,
+                            fontSize: 12,
+                            fontWeight: isSelected ? FontWeight.w700 : FontWeight.w500,
+                          ),
+                          backgroundColor: Colors.white,
+                          shape: RoundedRectangleBorder(
+                            borderRadius: BorderRadius.circular(16),
+                            side: BorderSide(
+                              color: isSelected ? AppColors.burgundy : AppColors.border,
+                            ),
+                          ),
+                        ),
+                      );
+                    }).toList(),
+                  ),
+                ),
+              ),
+              const SizedBox(height: 8),
 
               // Service List
               Expanded(
@@ -250,7 +251,7 @@ class _AddServiceScreenState extends State<AddServiceScreen> {
     final isEditing = service != null;
     final nameController = TextEditingController(text: service?.name ?? '');
     final priceController = TextEditingController(
-      text: service != null ? service.defaultPrice.toStringAsFixed(2) : '',
+      text: service != null ? service.defaultPrice.toCurrency() : '',
     );
     final descController = TextEditingController(
       text: service?.description ?? '',
@@ -643,7 +644,7 @@ class _ServiceCard extends StatelessWidget {
                       ),
                       const SizedBox(height: 4),
                       Text(
-                        '₱${service.defaultPrice.toStringAsFixed(2)}',
+                        '₱${service.defaultPrice.toCurrency()}',
                         style: const TextStyle(
                           color: AppColors.burgundy,
                           fontWeight: FontWeight.w700,
@@ -741,3 +742,4 @@ class _ServiceCard extends StatelessWidget {
     );
   }
 }
+

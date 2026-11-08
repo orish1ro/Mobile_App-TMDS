@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import '../../core/theme/app_colors.dart';
 import '../../widgets/app_drawer.dart';
 import '../dashboard/dashboard_screen.dart';
+import '../customer/add_customer_screen.dart';
 import '../module/module_screen.dart';
 
 class HomeScreen extends StatefulWidget {
@@ -35,6 +36,14 @@ class _HomeScreenState extends State<HomeScreen> {
         MaterialPageRoute(builder: (_) => ModuleScreen(module: module)),
       );
     }
+  }
+
+  Future<void> _openAddCustomer() async {
+    final added = await Navigator.push<bool>(
+      context,
+      MaterialPageRoute(builder: (_) => const AddCustomerScreen()),
+    );
+    if (added == true && mounted) setState(() {});
   }
 
   @override
@@ -74,6 +83,16 @@ class _HomeScreenState extends State<HomeScreen> {
       ),
       drawer: TmdsDrawer(currentRoute: titles[selectedIndex]),
       body: IndexedStack(index: selectedIndex, children: pages),
+      floatingActionButton: selectedIndex == 1
+          ? FloatingActionButton.extended(
+              key: const ValueKey('home-add-customer-service-button'),
+              onPressed: _openAddCustomer,
+              backgroundColor: AppColors.burgundy,
+              foregroundColor: Colors.white,
+              icon: const Icon(Icons.add_circle_outline),
+              label: const Text('Add Customer & Service'),
+            )
+          : null,
       // Consistent Easy Access Navigation: Home | Customers | Payments
       bottomNavigationBar: NavigationBar(
         selectedIndex: selectedIndex,

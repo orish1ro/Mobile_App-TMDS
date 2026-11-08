@@ -17,7 +17,8 @@ CREATE TABLE IF NOT EXISTS public.employees (
     name TEXT NOT NULL,
     role TEXT,
     phone TEXT,
-    active BOOLEAN DEFAULT TRUE
+    active BOOLEAN DEFAULT TRUE,
+    "cashAdvanceBalance" NUMERIC DEFAULT 0
 );
 
 CREATE TABLE IF NOT EXISTS public.bookings (
@@ -34,8 +35,12 @@ CREATE TABLE IF NOT EXISTS public.bookings (
     assigned_mechanic TEXT,
     actual_amount_paid NUMERIC DEFAULT 0,
     service_status TEXT DEFAULT 'Pending',
+    payment_status TEXT,
     created_at TIMESTAMPTZ DEFAULT NOW(),
-    services JSONB DEFAULT '[]'::jsonb
+    completed_at TIMESTAMPTZ,
+    is_archived BOOLEAN DEFAULT FALSE,
+    services JSONB DEFAULT '[]'::jsonb,
+    payment_history JSONB DEFAULT '[]'::jsonb
 );
 
 CREATE TABLE IF NOT EXISTS public.payments (
@@ -49,15 +54,88 @@ CREATE TABLE IF NOT EXISTS public.payments (
     date TIMESTAMPTZ DEFAULT NOW()
 );
 
+CREATE TABLE IF NOT EXISTS public.materials (
+    id TEXT PRIMARY KEY,
+    name TEXT NOT NULL,
+    quantity INTEGER DEFAULT 1,
+    price NUMERIC DEFAULT 0,
+    date_purchased TIMESTAMPTZ DEFAULT NOW(),
+    supplier TEXT,
+    receipt_path TEXT,
+    notes TEXT
+);
+
+CREATE TABLE IF NOT EXISTS public.employee_payouts (
+    id TEXT PRIMARY KEY,
+    employee_name TEXT NOT NULL,
+    amount NUMERIC NOT NULL DEFAULT 0,
+    date TIMESTAMPTZ DEFAULT NOW(),
+    payment_method TEXT DEFAULT 'Cash',
+    reference_number TEXT,
+    notes TEXT,
+    payout_type TEXT DEFAULT 'Commission Payout',
+    paid_service_names JSONB DEFAULT '[]'::jsonb,
+    paid_job_count INTEGER DEFAULT 0,
+    is_archived BOOLEAN DEFAULT FALSE
+);
+
+CREATE TABLE IF NOT EXISTS public.master_services (
+    id TEXT PRIMARY KEY,
+    name TEXT NOT NULL,
+    default_price NUMERIC NOT NULL DEFAULT 0,
+    category TEXT NOT NULL,
+    description TEXT
+);
+
+-- Keep an existing database compatible with the current application payloads.
+ALTER TABLE public.employees
+    ADD COLUMN IF NOT EXISTS "cashAdvanceBalance" NUMERIC DEFAULT 0;
+ALTER TABLE public.bookings
+    ADD COLUMN IF NOT EXISTS payment_status TEXT,
+    ADD COLUMN IF NOT EXISTS completed_at TIMESTAMPTZ,
+    ADD COLUMN IF NOT EXISTS is_archived BOOLEAN DEFAULT FALSE,
+    ADD COLUMN IF NOT EXISTS payment_history JSONB DEFAULT '[]'::jsonb;
+
 -- Enable RLS
 ALTER TABLE public.customers ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.employees ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.bookings ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.payments ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.materials ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.employee_payouts ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.master_services ENABLE ROW LEVEL SECURITY;
 
--- Allow public access with anon key for this mobile demo
-CREATE POLICY "Allow anon all customers" ON public.customers FOR ALL USING (true);
-CREATE POLICY "Allow anon all employees" ON public.employees FOR ALL USING (true);
-CREATE POLICY "Allow anon all bookings" ON public.bookings FOR ALL USING (true);
-CREATE POLICY "Allow anon all payments" ON public.payments FOR ALL USING (true);
+-- Replace the old anonymous policies with authenticated-only access.
+DROP POLICY IF EXISTS "Allow anon all customers" ON public.customers;
+DROP POLICY IF EXISTS "Allow anon all employees" ON public.employees;
+DROP POLICY IF EXISTS "Allow anon all bookings" ON public.bookings;
+DROP POLICY IF EXISTS "Allow anon all payments" ON public.payments;
+DROP POLICY IF EXISTS "Allow authenticated all customers" ON public.customers;
+DROP POLICY IF EXISTS "Allow authenticated all employees" ON public.employees;
+DROP POLICY IF EXISTS "Allow authenticated all bookings" ON public.bookings;
+DROP POLICY IF EXISTS "Allow authenticated all payments" ON public.payments;
+DROP POLICY IF EXISTS "Allow authenticated all materials" ON public.materials;
+DROP POLICY IF EXISTS "Allow authenticated all employee payouts" ON public.employee_payouts;
+DROP POLICY IF EXISTS "Allow authenticated all master services" ON public.master_services;
 
+CREATE POLICY "Allow authenticated all customers"
+    ON public.customers FOR ALL TO authenticated
+    USING (true) WITH CHECK (true);
+CREATE POLICY "Allow authenticated all employees"
+    ON public.employees FOR ALL TO authenticated
+    USING (true) WITH CHECK (true);
+CREATE POLICY "Allow authenticated all bookings"
+    ON public.bookings FOR ALL TO authenticated
+    USING (true) WITH CHECK (true);
+CREATE POLICY "Allow authenticated all payments"
+    ON public.payments FOR ALL TO authenticated
+    USING (true) WITH CHECK (true);
+CREATE POLICY "Allow authenticated all materials"
+    ON public.materials FOR ALL TO authenticated
+    USING (true) WITH CHECK (true);
+CREATE POLICY "Allow authenticated all employee payouts"
+    ON public.employee_payouts FOR ALL TO authenticated
+    USING (true) WITH CHECK (true);
+CREATE POLICY "Allow authenticated all master services"
+    ON public.master_services FOR ALL TO authenticated
+    USING (true) WITH CHECK (true);

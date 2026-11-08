@@ -1,3 +1,4 @@
+import 'package:tmds_app/core/utils/currency_format.dart';
 import 'package:flutter/material.dart';
 
 import '../../core/theme/app_colors.dart';
@@ -8,7 +9,9 @@ import '../../services/app_data.dart';
 import '../../widgets/status_badge.dart';
 
 class AddCustomerScreen extends StatefulWidget {
-  const AddCustomerScreen({super.key});
+  const AddCustomerScreen({super.key, this.booking});
+
+  final CustomerBooking? booking;
 
   @override
   State<AddCustomerScreen> createState() => _AddCustomerScreenState();
@@ -68,7 +71,43 @@ class _AddCustomerScreenState extends State<AddCustomerScreen> {
 
   // Step 2: Services Details (Starts empty until admin adds them)
   final List<ServiceItem> _selectedServices = [];
-  final _paymentInputController = TextEditingController(text: '0');
+  late final TextEditingController _paymentInputController;
+
+  @override
+  void initState() {
+    super.initState();
+    final b = widget.booking;
+    if (b != null) {
+      _nameController.text = b.customerName;
+      _phoneController.text = b.phone;
+      _addressController.text = b.address;
+      _plateController.text = b.plateNumber;
+      _colorController.text = b.color;
+      _notesController.text = b.notes;
+      _paymentInputController = TextEditingController(
+        text: b.actualAmountPaid.toCurrency(),
+      );
+
+      if (_brands.contains(b.brand)) {
+        _selectedBrand = b.brand;
+      } else if (b.brand.isNotEmpty) {
+        _selectedBrand = 'Other';
+        _customBrandController.text = b.brand;
+      }
+
+      final models = _modelsByBrand[_selectedBrand] ?? ['Other'];
+      if (models.contains(b.model)) {
+        _selectedModel = b.model;
+      } else if (b.model.isNotEmpty) {
+        _selectedModel = 'Other';
+        _customModelController.text = b.model;
+      }
+
+      _selectedServices.addAll(b.services);
+    } else {
+      _paymentInputController = TextEditingController(text: '0');
+    }
+  }
 
   @override
   void dispose() {
@@ -98,8 +137,8 @@ class _AddCustomerScreenState extends State<AddCustomerScreen> {
   }
 
   String get calculatedServiceStatus {
-    if (enteredPayment <= 0) return 'Pending';
-    return 'In Progress';
+    if (enteredPayment < suggestedDownPayment) return 'Pending';
+    return 'Working';
   }
 
   String get calculatedPaymentStatus {
@@ -205,7 +244,7 @@ class _AddCustomerScreenState extends State<AddCustomerScreen> {
                               return DropdownMenuItem(
                                 value: ms.id,
                                 child: Text(
-                                  '${ms.name} (₱${ms.defaultPrice.toStringAsFixed(0)})',
+                                  '${ms.name} (₱${ms.defaultPrice.toCurrency()})',
                                   overflow: TextOverflow.ellipsis,
                                 ),
                               );
@@ -214,7 +253,11 @@ class _AddCustomerScreenState extends State<AddCustomerScreen> {
                               value: 'other_service',
                               child: Row(
                                 children: [
-                                  Icon(Icons.edit_note, size: 18, color: AppColors.burgundy),
+                                  Icon(
+                                    Icons.edit_note,
+                                    size: 18,
+                                    color: AppColors.burgundy,
+                                  ),
                                   SizedBox(width: 6),
                                   Text(
                                     'Others (Type Custom Service...)',
@@ -242,7 +285,7 @@ class _AddCustomerScreenState extends State<AddCustomerScreen> {
                                 selectedMasterServiceId = id;
                                 customNameController.text = ms.name;
                                 customPriceController.text = ms.defaultPrice
-                                    .toStringAsFixed(0);
+                                    .toCurrency();
                                 // Suggest employee category filter
                                 if (ms.category.toLowerCase().contains(
                                   'detailer',
@@ -287,7 +330,11 @@ class _AddCustomerScreenState extends State<AddCustomerScreen> {
                           autofocus: true,
                           decoration: const InputDecoration(
                             hintText: 'Type custom service name here...',
-                            prefixIcon: Icon(Icons.edit, size: 18, color: AppColors.burgundy),
+                            prefixIcon: Icon(
+                              Icons.edit,
+                              size: 18,
+                              color: AppColors.burgundy,
+                            ),
                           ),
                         ),
                         const SizedBox(height: 14),
@@ -410,7 +457,9 @@ class _AddCustomerScreenState extends State<AddCustomerScreen> {
                             }),
                             const DropdownMenuItem(
                               value: 'other_worker',
-                              child: Text('Others (Type custom worker name...)'),
+                              child: Text(
+                                'Others (Type custom worker name...)',
+                              ),
                             ),
                           ],
                           onChanged: (val) =>
@@ -438,7 +487,10 @@ class _AddCustomerScreenState extends State<AddCustomerScreen> {
                         builder: (ctx) {
                           final p =
                               double.tryParse(
-                                customPriceController.text.trim().replaceAll(',', ''),
+                                customPriceController.text.trim().replaceAll(
+                                  ',',
+                                  '',
+                                ),
                               ) ??
                               0.0;
                           final empShare = p * 0.40;
@@ -464,7 +516,7 @@ class _AddCustomerScreenState extends State<AddCustomerScreen> {
                                       ),
                                     ),
                                     Text(
-                                      '₱${empShare.toStringAsFixed(0)}',
+                                      '₱${empShare.toCurrency()}',
                                       style: const TextStyle(
                                         fontSize: 12,
                                         fontWeight: FontWeight.w700,
@@ -486,7 +538,7 @@ class _AddCustomerScreenState extends State<AddCustomerScreen> {
                                       ),
                                     ),
                                     Text(
-                                      '₱${ownerShare.toStringAsFixed(0)}',
+                                      '₱${ownerShare.toCurrency()}',
                                       style: const TextStyle(
                                         fontSize: 12,
                                         fontWeight: FontWeight.w700,
@@ -513,7 +565,9 @@ class _AddCustomerScreenState extends State<AddCustomerScreen> {
                   onPressed: () {
                     final name = customNameController.text.trim();
                     final price =
-                        double.tryParse(customPriceController.text.trim().replaceAll(',', '')) ??
+                        double.tryParse(
+                          customPriceController.text.trim().replaceAll(',', ''),
+                        ) ??
                         0.0;
                     if (name.isEmpty) {
                       ScaffoldMessenger.of(context).showSnackBar(
@@ -527,14 +581,17 @@ class _AddCustomerScreenState extends State<AddCustomerScreen> {
                     if (price <= 0) {
                       ScaffoldMessenger.of(context).showSnackBar(
                         const SnackBar(
-                          content: Text('Please enter a valid positive service price'),
+                          content: Text(
+                            'Please enter a valid positive service price',
+                          ),
                           backgroundColor: Colors.redAccent,
                         ),
                       );
                       return;
                     }
 
-                    final worker = (assignedEmpName == 'other_worker' &&
+                    final worker =
+                        (assignedEmpName == 'other_worker' &&
                             customWorkerController.text.trim().isNotEmpty)
                         ? customWorkerController.text.trim()
                         : (assignedEmpName ?? 'Unassigned');
@@ -542,7 +599,8 @@ class _AddCustomerScreenState extends State<AddCustomerScreen> {
                     final empRole = employees
                         .firstWhere(
                           (e) => e.name == worker,
-                          orElse: () => Employee(name: '', role: 'Specialist', phone: ''),
+                          orElse: () =>
+                              Employee(name: '', role: 'Specialist', phone: ''),
                         )
                         .role;
 
@@ -598,8 +656,10 @@ class _AddCustomerScreenState extends State<AddCustomerScreen> {
       return;
     }
 
-    final isBrandOther = _selectedBrand == 'Other' || _selectedBrand == 'Others';
-    final isModelOther = _selectedModel == 'Other' || _selectedModel == 'Others';
+    final isBrandOther =
+        _selectedBrand == 'Other' || _selectedBrand == 'Others';
+    final isModelOther =
+        _selectedModel == 'Other' || _selectedModel == 'Others';
 
     if (isBrandOther && _customBrandController.text.trim().isEmpty) {
       ScaffoldMessenger.of(context).showSnackBar(
@@ -650,7 +710,7 @@ class _AddCustomerScreenState extends State<AddCustomerScreen> {
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
           content: Text(
-            'Payment amount (₱${enteredPayment.toStringAsFixed(0)}) cannot exceed total amount due (₱${totalDue.toStringAsFixed(0)})',
+            'Payment amount (₱${enteredPayment.toCurrency()}) cannot exceed total amount due (₱${totalDue.toCurrency()})',
           ),
           backgroundColor: Colors.redAccent,
         ),
@@ -659,48 +719,77 @@ class _AddCustomerScreenState extends State<AddCustomerScreen> {
     }
 
     try {
-      final finalBrand = isBrandOther && _customBrandController.text.trim().isNotEmpty
+      final finalBrand =
+          isBrandOther && _customBrandController.text.trim().isNotEmpty
           ? _customBrandController.text.trim()
           : _selectedBrand;
-      final finalModel = isModelOther && _customModelController.text.trim().isNotEmpty
+      final finalModel =
+          isModelOther && _customModelController.text.trim().isNotEmpty
           ? _customModelController.text.trim()
           : _selectedModel;
 
-      final newBooking = CustomerBooking(
-        id: 'book_${DateTime.now().millisecondsSinceEpoch}',
-        customerName: _nameController.text.trim(),
-        phone: _phoneController.text.trim(),
-        address: _addressController.text.trim(),
-        brand: finalBrand,
-        model: finalModel,
-        plateNumber: _plateController.text.trim(),
-        color: _colorController.text.trim(),
-        notes: _notesController.text.trim(),
-        services: List.from(_selectedServices),
-        actualAmountPaid: 0.0,
-        serviceStatus: calculatedServiceStatus,
-        paymentStatus: calculatedPaymentStatus,
-      );
+      final existing = widget.booking;
+      if (existing != null) {
+        existing.customerName = _nameController.text.trim();
+        existing.phone = _phoneController.text.trim();
+        existing.address = _addressController.text.trim();
+        existing.brand = finalBrand;
+        existing.model = finalModel;
+        existing.plateNumber = _plateController.text.trim();
+        existing.color = _colorController.text.trim();
+        existing.notes = _notesController.text.trim();
+        existing.services = List.from(_selectedServices);
+        if (enteredPayment > 0 && existing.actualAmountPaid == 0) {
+          existing.recordPayment(
+            enteredPayment,
+            method: 'Cash',
+            note: 'Initial Payment / Downpayment',
+          );
+        }
+        AppData.instance.updateBooking(existing);
 
-      // If downpayment or initial payment entered, record transaction with generated reference number
-      if (enteredPayment > 0) {
-        newBooking.recordPayment(
-          enteredPayment,
-          method: 'Cash',
-          note: 'Initial Payment / Downpayment',
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text('Updated successfully for ${existing.customerName}!'),
+            backgroundColor: AppColors.success,
+          ),
+        );
+      } else {
+        final newBooking = CustomerBooking(
+          id: 'book_${DateTime.now().millisecondsSinceEpoch}',
+          customerName: _nameController.text.trim(),
+          phone: _phoneController.text.trim(),
+          address: _addressController.text.trim(),
+          brand: finalBrand,
+          model: finalModel,
+          plateNumber: _plateController.text.trim(),
+          color: _colorController.text.trim(),
+          notes: _notesController.text.trim(),
+          services: List.from(_selectedServices),
+          actualAmountPaid: 0.0,
+          serviceStatus: calculatedServiceStatus,
+          paymentStatus: calculatedPaymentStatus,
+        );
+
+        if (enteredPayment > 0) {
+          newBooking.recordPayment(
+            enteredPayment,
+            method: 'Cash',
+            note: 'Initial Payment / Downpayment',
+          );
+        }
+
+        AppData.instance.addBooking(newBooking);
+
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(
+              'Customer & Services saved successfully for ${newBooking.customerName}!',
+            ),
+            backgroundColor: AppColors.success,
+          ),
         );
       }
-
-      AppData.instance.addBooking(newBooking);
-
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text(
-            'Customer & Services saved successfully for ${newBooking.customerName}!',
-          ),
-          backgroundColor: AppColors.success,
-        ),
-      );
 
       Navigator.pop(context, true);
     } catch (e) {
@@ -731,9 +820,11 @@ class _AddCustomerScreenState extends State<AddCustomerScreen> {
             icon: const Icon(Icons.arrow_back, color: AppColors.ink),
             onPressed: _handleBackNavigation,
           ),
-          title: const Text(
-            'Add Customer & Service',
-            style: TextStyle(
+          title: Text(
+            widget.booking != null
+                ? 'Edit Customer & Service'
+                : 'Add Customer & Service',
+            style: const TextStyle(
               color: AppColors.ink,
               fontWeight: FontWeight.w800,
               fontSize: 18,
@@ -882,7 +973,8 @@ class _AddCustomerScreenState extends State<AddCustomerScreen> {
                           .toList(),
                       onChanged: _onBrandChanged,
                     ),
-                    if (_selectedBrand == 'Other' || _selectedBrand == 'Others') ...[
+                    if (_selectedBrand == 'Other' ||
+                        _selectedBrand == 'Others') ...[
                       const SizedBox(height: 8),
                       TextFormField(
                         controller: _customBrandController,
@@ -936,7 +1028,8 @@ class _AddCustomerScreenState extends State<AddCustomerScreen> {
                         if (val != null) setState(() => _selectedModel = val);
                       },
                     ),
-                    if (_selectedModel == 'Other' || _selectedModel == 'Others') ...[
+                    if (_selectedModel == 'Other' ||
+                        _selectedModel == 'Others') ...[
                       const SizedBox(height: 8),
                       TextFormField(
                         controller: _customModelController,
@@ -1031,31 +1124,71 @@ class _AddCustomerScreenState extends State<AddCustomerScreen> {
           const SizedBox(height: 32),
 
           // Proceed to Tab 2
-          FilledButton(
-            onPressed: () {
-              if (_formKeyCustomer.currentState!.validate()) {
-                setState(() => _currentStep = 1);
-              }
-            },
-            style: FilledButton.styleFrom(
-              backgroundColor: AppColors.burgundy,
-              minimumSize: const Size.fromHeight(50),
-              shape: RoundedRectangleBorder(
-                borderRadius: BorderRadius.circular(10),
+          if (widget.booking != null)
+            Row(
+              children: [
+                Expanded(
+                  child: OutlinedButton(
+                    onPressed: () => Navigator.pop(context),
+                    style: OutlinedButton.styleFrom(
+                      minimumSize: const Size.fromHeight(50),
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(10),
+                      ),
+                    ),
+                    child: const Text('Back'),
+                  ),
+                ),
+                const SizedBox(width: 14),
+                Expanded(
+                  flex: 2,
+                  child: FilledButton(
+                    onPressed: () {
+                      if (_formKeyCustomer.currentState!.validate()) {
+                        _saveCustomerAndServices();
+                      }
+                    },
+                    style: FilledButton.styleFrom(
+                      backgroundColor: AppColors.burgundy,
+                      minimumSize: const Size.fromHeight(50),
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(10),
+                      ),
+                    ),
+                    child: const Text(
+                      'Save',
+                      style: TextStyle(fontWeight: FontWeight.w700, fontSize: 15),
+                    ),
+                  ),
+                ),
+              ],
+            )
+          else
+            FilledButton(
+              onPressed: () {
+                if (_formKeyCustomer.currentState!.validate()) {
+                  setState(() => _currentStep = 1);
+                }
+              },
+              style: FilledButton.styleFrom(
+                backgroundColor: AppColors.burgundy,
+                minimumSize: const Size.fromHeight(50),
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(10),
+                ),
+              ),
+              child: const Row(
+                mainAxisAlignment: MainAxisAlignment.center,
+                children: [
+                  Text(
+                    'Next Step',
+                    style: TextStyle(fontWeight: FontWeight.w700, fontSize: 15),
+                  ),
+                  SizedBox(width: 8),
+                  Icon(Icons.arrow_forward, size: 18),
+                ],
               ),
             ),
-            child: const Row(
-              mainAxisAlignment: MainAxisAlignment.center,
-              children: [
-                Text(
-                  'Next Step',
-                  style: TextStyle(fontWeight: FontWeight.w700, fontSize: 15),
-                ),
-                SizedBox(width: 8),
-                Icon(Icons.arrow_forward, size: 18),
-              ],
-            ),
-          ),
           const SizedBox(height: 30),
         ],
       ),
@@ -1205,7 +1338,7 @@ class _AddCustomerScreenState extends State<AddCustomerScreen> {
                                   ),
                                   const SizedBox(height: 2),
                                   Text(
-                                    'Employee 40%: ₱${service.employeeShare.toStringAsFixed(0)} • Owner 60%: ₱${service.ownerShare.toStringAsFixed(0)}',
+                                    'Employee 40%: ₱${service.employeeShare.toCurrency()} • Owner 60%: ₱${service.ownerShare.toCurrency()}',
                                     style: const TextStyle(
                                       fontSize: 11,
                                       color: AppColors.muted,
@@ -1218,7 +1351,7 @@ class _AddCustomerScreenState extends State<AddCustomerScreen> {
                               crossAxisAlignment: CrossAxisAlignment.end,
                               children: [
                                 Text(
-                                  '₱${service.price.toStringAsFixed(0)}',
+                                  '₱${service.price.toCurrency()}',
                                   style: const TextStyle(
                                     fontWeight: FontWeight.w800,
                                     fontSize: 15,
@@ -1257,7 +1390,7 @@ class _AddCustomerScreenState extends State<AddCustomerScreen> {
                       ),
                     ),
                     Text(
-                      '₱${totalDue.toStringAsFixed(0)}',
+                      '₱${totalDue.toCurrency()}',
                       style: const TextStyle(
                         fontWeight: FontWeight.w800,
                         fontSize: 18,
@@ -1295,7 +1428,7 @@ class _AddCustomerScreenState extends State<AddCustomerScreen> {
                       ),
                     ),
                     Text(
-                      '₱${suggestedDownPayment.toStringAsFixed(0)}',
+                      '₱${suggestedDownPayment.toCurrency()}',
                       style: const TextStyle(
                         fontWeight: FontWeight.w700,
                         color: AppColors.ink,
@@ -1357,13 +1490,13 @@ class _AddCustomerScreenState extends State<AddCustomerScreen> {
                     const SizedBox(width: 8),
                     ActionChip(
                       label: Text(
-                        '50% (₱${suggestedDownPayment.toStringAsFixed(0)})',
+                        '50% (₱${suggestedDownPayment.toCurrency()})',
                         style: const TextStyle(fontSize: 11),
                       ),
                       onPressed: () {
                         setState(() {
                           _paymentInputController.text = suggestedDownPayment
-                              .toStringAsFixed(0);
+                              .toCurrency();
                         });
                       },
                     ),
@@ -1378,7 +1511,7 @@ class _AddCustomerScreenState extends State<AddCustomerScreen> {
                       style: TextStyle(color: AppColors.muted, fontSize: 13),
                     ),
                     Text(
-                      '₱${remainingBalance.toStringAsFixed(0)}',
+                      '₱${remainingBalance.toCurrency()}',
                       style: TextStyle(
                         fontWeight: FontWeight.w800,
                         fontSize: 14,
@@ -1579,7 +1712,7 @@ class _AddCustomerScreenState extends State<AddCustomerScreen> {
                               ),
                             ),
                             Text(
-                              '₱${service.price.toStringAsFixed(0)}',
+                              '₱${service.price.toCurrency()}',
                               style: const TextStyle(
                                 fontWeight: FontWeight.w800,
                                 fontSize: 14,
@@ -1602,14 +1735,14 @@ class _AddCustomerScreenState extends State<AddCustomerScreen> {
                           mainAxisAlignment: MainAxisAlignment.spaceBetween,
                           children: [
                             Text(
-                              'Employee Share (40%): ₱${service.employeeShare.toStringAsFixed(0)}',
+                              'Employee Share (40%): ₱${service.employeeShare.toCurrency()}',
                               style: const TextStyle(
                                 fontSize: 11,
                                 color: AppColors.muted,
                               ),
                             ),
                             Text(
-                              'Owner Share (60%): ₱${service.ownerShare.toStringAsFixed(0)}',
+                              'Owner Share (60%): ₱${service.ownerShare.toCurrency()}',
                               style: const TextStyle(
                                 fontSize: 11,
                                 color: AppColors.muted,
@@ -1624,12 +1757,12 @@ class _AddCustomerScreenState extends State<AddCustomerScreen> {
                 const Divider(height: 18),
                 _summaryRow(
                   'Total Employee Share (40%)',
-                  '₱${totalEmpShare.toStringAsFixed(0)}',
+                  '₱${totalEmpShare.toCurrency()}',
                   highlight: true,
                 ),
                 _summaryRow(
                   'Total Owner Share (60%)',
-                  '₱${totalOwnerShare.toStringAsFixed(0)}',
+                  '₱${totalOwnerShare.toCurrency()}',
                   highlight: true,
                 ),
               ],
@@ -1670,15 +1803,15 @@ class _AddCustomerScreenState extends State<AddCustomerScreen> {
                 const Divider(height: 20),
                 _summaryRow(
                   'Total Amount Due',
-                  '₱${totalDue.toStringAsFixed(0)}',
+                  '₱${totalDue.toCurrency()}',
                 ),
                 _summaryRow(
                   'Initial Payment / Downpayment',
-                  '₱${enteredPayment.toStringAsFixed(0)}',
+                  '₱${enteredPayment.toCurrency()}',
                 ),
                 _summaryRow(
                   'Remaining Balance',
-                  '₱${remainingBalance.toStringAsFixed(0)}',
+                  '₱${remainingBalance.toCurrency()}',
                   highlight: remainingBalance > 0,
                 ),
                 const SizedBox(height: 6),
@@ -1787,3 +1920,4 @@ class _AddCustomerScreenState extends State<AddCustomerScreen> {
     );
   }
 }
+

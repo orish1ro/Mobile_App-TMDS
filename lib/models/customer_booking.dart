@@ -74,37 +74,45 @@ class CustomerBooking {
   double get totalOwnerShare =>
       services.fold<double>(0.0, (sum, item) => sum + item.ownerShare);
 
-  // Service Status: Pending, In Progress, Completed, Cancelled (Removed 'Released')
+  // Service Status: Pending, In Progress, Completed, Released
   String get serviceStatus {
     if (_explicitServiceStatus != null && _explicitServiceStatus!.isNotEmpty) {
-      if (_explicitServiceStatus == 'In-Progress') return 'In Progress';
-      return _explicitServiceStatus!;
+      final normalized =
+          (_explicitServiceStatus == 'Working' ||
+              _explicitServiceStatus == 'In-Progress')
+          ? 'In Progress'
+          : _explicitServiceStatus!;
+      if (normalized == 'Pending' && actualAmountPaid >= suggestedDownPayment) {
+        return 'In Progress';
+      }
+      if (normalized == 'In Progress' &&
+          actualAmountPaid < suggestedDownPayment) {
+        return 'Pending';
+      }
+      return normalized;
     }
-    if (actualAmountPaid <= 0) {
+    if (actualAmountPaid < suggestedDownPayment) {
       return 'Pending';
     }
     return 'In Progress';
   }
 
   set serviceStatus(String status) {
-    final normalized = status == 'In-Progress' ? 'In Progress' : status;
+    final normalized = (status == 'Working' || status == 'In-Progress')
+        ? 'In Progress'
+        : status;
     _explicitServiceStatus = normalized;
     if (normalized == 'Completed' && completedAt == null) {
       completedAt = DateTime.now();
     }
   }
 
-  // Automatic archive rule:
-  // If explicitly archived OR completed >= 3 days ago, automatically treated as archived
+  // Archives are explicit and can only be created after release.
   bool get isAutoArchived {
-    if (isArchived) return true;
-    if (serviceStatus == 'Completed' && completedAt != null) {
-      return DateTime.now().difference(completedAt!).inDays >= 3;
-    }
-    return false;
+    return isArchived;
   }
 
-  // Payment Status: Unpaid, Partially Paid, Fully Paid
+  // Payment Status: Unpaid, Partial, Paid
   String get paymentStatus {
     if (_explicitPaymentStatus != null && _explicitPaymentStatus!.isNotEmpty) {
       return _explicitPaymentStatus!;
@@ -113,18 +121,18 @@ class CustomerBooking {
       return 'Unpaid';
     }
     if (balance <= 0) {
-      return 'Fully Paid';
+      return 'Paid';
     }
-    return 'Partially Paid';
+    return 'Partial';
   }
 
   set paymentStatus(String status) {
     _explicitPaymentStatus = status;
   }
 
-  // Receipt Ready rule: Service is Completed AND Payment is Fully Paid
+  // Receipt Ready rule: Service is Completed AND Payment is Paid
   bool get isReceiptReady =>
-      serviceStatus == 'Completed' && paymentStatus == 'Fully Paid';
+      serviceStatus == 'Completed' && paymentStatus == 'Paid';
 
   void recordPayment(
     double amount, {
@@ -147,15 +155,15 @@ class CustomerBooking {
     );
 
     if (balance <= 0) {
-      _explicitPaymentStatus = 'Fully Paid';
+      _explicitPaymentStatus = 'Paid';
     } else {
-      _explicitPaymentStatus = 'Partially Paid';
+      _explicitPaymentStatus = 'Partial';
     }
 
     if ((_explicitServiceStatus == 'Pending' ||
             _explicitServiceStatus == null) &&
-        actualAmountPaid > 0) {
-      _explicitServiceStatus = 'In Progress';
+        actualAmountPaid >= suggestedDownPayment) {
+      _explicitServiceStatus = 'Working';
     }
   }
 

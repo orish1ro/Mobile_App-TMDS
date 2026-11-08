@@ -1,3 +1,4 @@
+import 'package:tmds_app/core/utils/currency_format.dart';
 import 'package:flutter/foundation.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
@@ -54,7 +55,7 @@ class AppData extends ChangeNotifier {
     notifyListeners();
     try {
       final client = Supabase.instance.client;
-      
+
       // Load bookings
       try {
         final bRes = await client.from('bookings').select();
@@ -139,7 +140,6 @@ class AppData extends ChangeNotifier {
           ),
         );
       }
-
     } catch (e) {
       debugPrint('Supabase initialize overall error: $e');
     }
@@ -312,10 +312,11 @@ class AppData extends ChangeNotifier {
   }) {
     final bIndex = bookings.indexWhere((b) => b.id == bookingId);
     if (bIndex == -1) return 'Booking not found';
+    if (paymentAmount <= 0) return 'Payment amount must be greater than zero';
 
     final booking = bookings[bIndex];
     if (paymentAmount > booking.balance) {
-      return 'Payment cannot be greater than the remaining balance (₱${booking.balance.toStringAsFixed(0)})';
+      return 'Payment cannot be greater than the remaining balance (₱${booking.balance.toCurrency()})';
     }
 
     booking.recordPayment(paymentAmount, method: method, note: note);
@@ -344,13 +345,25 @@ class AppData extends ChangeNotifier {
     return null;
   }
 
-  void updateBookingServiceStatus(String bookingId, String newStatus) {
+  String? updateBookingServiceStatus(String bookingId, String newStatus) {
     final bIndex = bookings.indexWhere((b) => b.id == bookingId);
-    if (bIndex != -1) {
-      bookings[bIndex].serviceStatus = newStatus;
-      notifyListeners();
-      _safeSupabaseSyncBooking(bookings[bIndex]);
+    if (bIndex == -1) return 'Booking not found';
+
+    final booking = bookings[bIndex];
+    final normalized = newStatus == 'In-Progress' ? 'In Progress' : newStatus;
+    if (normalized == 'Pending' &&
+        booking.actualAmountPaid >= booking.suggestedDownPayment) {
+      return 'A booking paid at least 50% must remain Working or move forward.';
     }
+    if (normalized == 'In Progress' &&
+        booking.actualAmountPaid < booking.suggestedDownPayment) {
+      return 'Working starts only after at least 50% of the total is paid.';
+    }
+
+    booking.serviceStatus = normalized;
+    notifyListeners();
+    _safeSupabaseSyncBooking(booking);
+    return null;
   }
 
   void updateBookingPaymentStatus(String bookingId, String newStatus) {
@@ -410,13 +423,37 @@ class AppData extends ChangeNotifier {
   }
 
   // --- Archiving & Retention Methods ---
-  void archiveBooking(String bookingId) {
+  bool archiveBooking(String bookingId) {
     final bIndex = bookings.indexWhere((b) => b.id == bookingId);
-    if (bIndex != -1) {
-      bookings[bIndex].isArchived = true;
-      notifyListeners();
-      _safeSupabaseSyncBooking(bookings[bIndex]);
-    }
+    if (bIndex == -1) return false;
+    final booking = bookings[bIndex];
+    if (booking.serviceStatus != 'Completed' || booking.paymentStatus != 'Paid') return false;
+
+    booking.isArchived = true;
+    notifyListeners();
+    _safeSupabaseSyncBooking(booking);
+    return true;
+  }
+
+  /// Auto-archives a booking when every assigned-employee service commission is paid,
+  /// the job is Completed, and the customer payment status is Paid.
+  void autoArchiveForEmployeePaid(String bookingId) {
+    final bIndex = bookings.indexWhere((b) => b.id == bookingId);
+    if (bIndex == -1) return;
+    final booking = bookings[bIndex];
+    if (booking.isArchived) return;
+
+    // Must be Completed + fully Paid by customer
+    if (booking.serviceStatus != 'Completed' || booking.paymentStatus != 'Paid') return;
+
+    // All services with an assigned employee must have commission paid
+    final assignedServices = booking.services.where((s) => s.assignedEmployee.isNotEmpty).toList();
+    if (assignedServices.isEmpty) return;
+    if (assignedServices.any((s) => !s.commissionPaid)) return;
+
+    booking.isArchived = true;
+    notifyListeners();
+    _safeSupabaseSyncBooking(booking);
   }
 
   void unarchiveBooking(String bookingId) {
@@ -434,21 +471,17 @@ class AppData extends ChangeNotifier {
   }
 
   void checkAndAutoArchive() {
-    bool changed = false;
-    final now = DateTime.now();
-    for (final b in bookings) {
-      if (b.serviceStatus == 'Completed' &&
-          b.completedAt != null &&
-          !b.isArchived) {
-        if (now.difference(b.completedAt!).inDays >= 3) {
-          b.isArchived = true;
-          changed = true;
-        }
-      }
+    // Archiving is explicit and guarded by archiveBooking.
+  }
+
+
+  void deleteAllArchives() {
+    final archived = bookings.where((b) => b.isAutoArchived).toList();
+    for (final b in archived) {
+      bookings.remove(b);
+      _safeSupabaseDelete('bookings', b.id);
     }
-    if (changed) {
-      notifyListeners();
-    }
+    notifyListeners();
   }
 
   // --- Employees CRUD ---
@@ -491,12 +524,13 @@ class AppData extends ChangeNotifier {
   List<({CustomerBooking booking, ServiceItem service})>
   getEmployeeActiveServices(String employeeName) {
     final results = <({CustomerBooking booking, ServiceItem service})>[];
-    for (final booking in bookings) {
+    for (final booking in activeBookings) {
       if (booking.serviceStatus != 'Completed' &&
           booking.serviceStatus != 'Cancelled') {
         for (final srv in booking.services) {
           if (srv.assignedEmployee.toLowerCase() ==
-              employeeName.toLowerCase()) {
+                  employeeName.toLowerCase() &&
+              !srv.commissionPaid) {
             results.add((booking: booking, service: srv));
           }
         }
@@ -508,11 +542,12 @@ class AppData extends ChangeNotifier {
   List<({CustomerBooking booking, ServiceItem service})>
   getEmployeeCompletedServices(String employeeName) {
     final results = <({CustomerBooking booking, ServiceItem service})>[];
-    for (final booking in bookings) {
+    for (final booking in activeBookings) {
       if (booking.serviceStatus == 'Completed') {
         for (final srv in booking.services) {
           if (srv.assignedEmployee.toLowerCase() ==
-              employeeName.toLowerCase()) {
+                  employeeName.toLowerCase() &&
+              !srv.commissionPaid) {
             results.add((booking: booking, service: srv));
           }
         }
@@ -532,6 +567,20 @@ class AppData extends ChangeNotifier {
       }
     }
     return total;
+  }
+
+  List<({CustomerBooking booking, ServiceItem service})>
+  getAllUnpaidEmployeeServices(String employeeName) {
+    final results = <({CustomerBooking booking, ServiceItem service})>[];
+    for (final booking in bookings) {
+      for (final srv in booking.services) {
+        if (srv.assignedEmployee.toLowerCase() == employeeName.toLowerCase() &&
+            !srv.commissionPaid) {
+          results.add((booking: booking, service: srv));
+        }
+      }
+    }
+    return results;
   }
 
   double getEmployeeUnpaidCommission(String employeeName) {
@@ -587,7 +636,9 @@ class AppData extends ChangeNotifier {
             ? notes
             : 'Advance payment given before job completion',
         payoutType: 'Advance Payment',
-        paidServiceNames: relatedJobName != null ? [relatedJobName] : ['Advance Payment'],
+        paidServiceNames: relatedJobName != null
+            ? [relatedJobName]
+            : ['Advance Payment'],
         paidJobCount: relatedJobName != null ? 1 : 0,
       );
       employeePayouts.insert(0, advancePayout);
@@ -604,12 +655,15 @@ class AppData extends ChangeNotifier {
     double deductedCA = 0.0,
     String referenceNumber = '',
     String notes = '',
-    required List<({String bookingId, String serviceId, String serviceName})> paidItems,
+    required List<({String bookingId, String serviceId, String serviceName})>
+    paidItems,
   }) {
     for (final item in paidItems) {
       final bIndex = bookings.indexWhere((b) => b.id == item.bookingId);
       if (bIndex != -1) {
-        final sIndex = bookings[bIndex].services.indexWhere((s) => s.id == item.serviceId);
+        final sIndex = bookings[bIndex].services.indexWhere(
+          (s) => s.id == item.serviceId,
+        );
         if (sIndex != -1) {
           bookings[bIndex].services[sIndex].commissionPaid = true;
           _safeSupabaseSyncBooking(bookings[bIndex]);
@@ -618,7 +672,9 @@ class AppData extends ChangeNotifier {
     }
 
     if (deductedCA > 0) {
-      final index = employees.indexWhere((e) => e.name.toLowerCase() == employeeName.toLowerCase());
+      final index = employees.indexWhere(
+        (e) => e.name.toLowerCase() == employeeName.toLowerCase(),
+      );
       if (index != -1) {
         employees[index].cashAdvanceBalance -= deductedCA;
         if (employees[index].cashAdvanceBalance < 0) {
@@ -643,6 +699,12 @@ class AppData extends ChangeNotifier {
     employeePayouts.insert(0, payout);
     notifyListeners();
     _safeSupabaseSyncPayout(payout);
+
+    // Auto-archive each affected booking if now fully commission-paid + Completed + Paid
+    final affectedBookingIds = paidItems.map((i) => i.bookingId).toSet();
+    for (final bookingId in affectedBookingIds) {
+      autoArchiveForEmployeePaid(bookingId);
+    }
   }
 
   void updateEmployeePayout({
@@ -701,9 +763,21 @@ class AppData extends ChangeNotifier {
     }
   }
 
+  /// Archive a cash advance payout (marks isArchived = true so it moves to Archives tab)
+  void archiveEmployeePayout(String payoutId) {
+    final index = employeePayouts.indexWhere((p) => p.id == payoutId);
+    if (index != -1) {
+      employeePayouts[index].isArchived = true;
+      notifyListeners();
+      _safeSupabaseSyncPayout(employeePayouts[index]);
+    }
+  }
+
   List<EmployeePayout> getEmployeePayoutHistory(String employeeName) {
     return employeePayouts
-        .where((p) => p.employeeName.toLowerCase() == employeeName.toLowerCase())
+        .where(
+          (p) => p.employeeName.toLowerCase() == employeeName.toLowerCase(),
+        )
         .toList();
   }
 
@@ -796,7 +870,9 @@ class AppData extends ChangeNotifier {
     try {
       final client = Supabase.instance.client;
       if (employees.isNotEmpty) {
-        await client.from('employees').upsert(employees.map((e) => e.toMap()).toList());
+        await client
+            .from('employees')
+            .upsert(employees.map((e) => e.toMap()).toList());
       }
     } catch (e) {
       debugPrint('Supabase sync employees error: $e');
@@ -821,3 +897,4 @@ class AppData extends ChangeNotifier {
     }
   }
 }
+

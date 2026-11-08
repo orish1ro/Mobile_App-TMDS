@@ -1,10 +1,13 @@
+import 'package:tmds_app/core/utils/currency_format.dart';
 import 'package:flutter/material.dart';
+import 'package:supabase_flutter/supabase_flutter.dart';
 
 import '../../core/theme/app_colors.dart';
 import '../../services/app_data.dart';
 import '../../widgets/status_badge.dart';
 import '../../widgets/summary_card.dart';
 import '../service/service_detail_screen.dart';
+import '../module/module_screen.dart';
 
 class DashboardScreen extends StatelessWidget {
   const DashboardScreen({
@@ -19,6 +22,12 @@ class DashboardScreen extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final data = AppData.instance;
+    final user = Supabase.instance.client.auth.currentUser;
+    final adminName =
+        user?.userMetadata?['full_name']?.toString() ??
+        user?.userMetadata?['name']?.toString() ??
+        user?.email?.split('@').first ??
+        'Admin';
 
     return ListenableBuilder(
       listenable: data,
@@ -34,7 +43,8 @@ class DashboardScreen extends StatelessWidget {
             .where(
               (b) =>
                   b.serviceStatus == 'In-Progress' ||
-                  b.serviceStatus == 'In Progress',
+                  b.serviceStatus == 'In Progress' ||
+                  b.serviceStatus == 'Working',
             )
             .length;
         final completedCount = data.bookings
@@ -45,7 +55,7 @@ class DashboardScreen extends StatelessWidget {
           padding: const EdgeInsets.fromLTRB(18, 14, 18, 80),
           children: [
             // User requested: "dashboard remove the googdmorning admin replace with welcome"
-            const Text(
+            Text(
               'Welcome',
               style: TextStyle(
                 color: AppColors.muted,
@@ -54,8 +64,8 @@ class DashboardScreen extends StatelessWidget {
               ),
             ),
             const SizedBox(height: 2),
-            const Text(
-              'Business overview',
+            Text(
+              adminName,
               style: TextStyle(
                 fontSize: 24,
                 fontWeight: FontWeight.w800,
@@ -91,7 +101,7 @@ class DashboardScreen extends StatelessWidget {
                   ),
                   const SizedBox(height: 6),
                   Text(
-                    '₱${revenue.toStringAsFixed(0)}',
+                    '₱${revenue.toCurrency()}',
                     style: const TextStyle(
                       color: Colors.white,
                       fontSize: 28,
@@ -201,21 +211,48 @@ class DashboardScreen extends StatelessWidget {
                   label: 'Customers',
                   value: '${data.bookings.length}',
                   icon: Icons.people_outline,
+                  onTap: onNavigateToCustomers,
                 ),
                 SummaryCard(
                   label: 'In-Progress',
                   value: '$inProgressCount',
                   icon: Icons.autorenew,
+                  onTap: () => Navigator.push(
+                    context,
+                    MaterialPageRoute(
+                      builder: (_) => const ModuleScreen(
+                        module: AppModule.customers,
+                        initialFilter: 'In-Progress',
+                      ),
+                    ),
+                  ),
                 ),
                 SummaryCard(
                   label: 'Pending',
                   value: '$pendingCount',
                   icon: Icons.schedule_outlined,
+                  onTap: () => Navigator.push(
+                    context,
+                    MaterialPageRoute(
+                      builder: (_) => const ModuleScreen(
+                        module: AppModule.customers,
+                        initialFilter: 'Pending',
+                      ),
+                    ),
+                  ),
                 ),
                 SummaryCard(
                   label: 'Staff',
                   value: '${data.employees.length}',
                   icon: Icons.badge_outlined,
+                  onTap: () => Navigator.push(
+                    context,
+                    MaterialPageRoute(
+                      builder: (_) => const ModuleScreen(
+                        module: AppModule.employees,
+                      ),
+                    ),
+                  ),
                 ),
               ],
             ),
@@ -306,7 +343,7 @@ class DashboardScreen extends StatelessWidget {
                 ),
               )
             else
-              ...data.bookings
+              ...(data.bookings.toList()..sort((a, b) => b.createdAt.compareTo(a.createdAt)))
                   .take(4)
                   .map(
                     (booking) => Card(
@@ -340,7 +377,7 @@ class DashboardScreen extends StatelessWidget {
                           style: const TextStyle(fontWeight: FontWeight.w700),
                         ),
                         subtitle: Text(
-                          '${booking.vehicleDisplay} • ₱${booking.totalAmount.toStringAsFixed(0)}',
+                          '${booking.createdAt.month}/${booking.createdAt.day}/${booking.createdAt.year} ${booking.createdAt.hour}:${booking.createdAt.minute.toString().padLeft(2, '0')}\n${booking.vehicleDisplay} • ₱${booking.totalAmount.toCurrency()}',
                         ),
                         trailing: StatusBadge(booking.serviceStatus),
                       ),
@@ -384,3 +421,4 @@ class DashboardScreen extends StatelessWidget {
     );
   }
 }
+

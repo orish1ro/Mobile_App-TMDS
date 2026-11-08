@@ -10,6 +10,7 @@ class EmployeePayout {
     this.payoutType = 'Commission Payout',
     this.paidServiceNames = const [],
     this.paidJobCount = 0,
+    this.isArchived = false,
   });
 
   final String id;
@@ -22,6 +23,7 @@ class EmployeePayout {
   String payoutType; // 'Advance Payment' or 'Commission Payout'
   List<String> paidServiceNames;
   int paidJobCount;
+  bool isArchived; // true when manually archived (cash advances)
 
   bool get isAdvance => payoutType == 'Advance Payment';
 
@@ -36,6 +38,7 @@ class EmployeePayout {
     'payout_type': payoutType,
     'paid_service_names': paidServiceNames,
     'paid_job_count': paidJobCount,
+    'is_archived': isArchived,
   };
 
   factory EmployeePayout.fromMap(Map<String, dynamic> map) => EmployeePayout(
@@ -54,5 +57,6 @@ class EmployeePayout {
             .toList() ??
         [],
     paidJobCount: (map['paid_job_count'] as num?)?.toInt() ?? 0,
+    isArchived: map['is_archived'] == true,
   );
 }

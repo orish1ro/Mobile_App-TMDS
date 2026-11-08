@@ -1,6 +1,7 @@
+import 'package:tmds_app/core/utils/currency_format.dart';
 import 'dart:io';
+
 import 'package:flutter/material.dart';
-import 'package:image_picker/image_picker.dart';
 
 import '../../core/theme/app_colors.dart';
 import '../../models/customer_booking.dart';
@@ -9,12 +10,14 @@ import '../../models/employee_payout.dart';
 import '../../models/material.dart';
 import '../../models/service_item.dart';
 import '../../services/app_data.dart';
+import '../../widgets/app_drawer.dart';
 import '../../widgets/status_badge.dart';
+import 'add_material_screen.dart';
 import '../customer/add_customer_screen.dart';
 import '../service/receipt_screen.dart';
 import '../service/service_detail_screen.dart';
 
-enum AppModule { customers, services, employees, materials, payments }
+enum AppModule { customers, services, employees, materials, payments, archives }
 
 class ModuleScreen extends StatefulWidget {
   const ModuleScreen({
@@ -37,6 +40,9 @@ class _ModuleScreenState extends State<ModuleScreen> {
   String _selectedFilter = 'All';
   String _paymentFilter = 'All';
   String _employeeRoleFilter = 'All roles';
+  String _archiveDateFilter = 'All';
+  String _archiveCategoryFilter = 'Customer & Services';
+  DateTimeRange? _archiveDateRange;
 
   @override
   void initState() {
@@ -51,6 +57,7 @@ class _ModuleScreenState extends State<ModuleScreen> {
     AppModule.employees => 'Employees',
     AppModule.materials => 'Material Records',
     AppModule.payments => 'Payments',
+    AppModule.archives => 'Archives',
   };
 
   @override
@@ -61,8 +68,18 @@ class _ModuleScreenState extends State<ModuleScreen> {
 
   String _formatDate(DateTime dt) {
     const months = [
-      'Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun',
-      'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec',
+      'Jan',
+      'Feb',
+      'Mar',
+      'Apr',
+      'May',
+      'Jun',
+      'Jul',
+      'Aug',
+      'Sep',
+      'Oct',
+      'Nov',
+      'Dec',
     ];
     final hour = dt.hour == 0 ? 12 : (dt.hour > 12 ? dt.hour - 12 : dt.hour);
     final period = dt.hour >= 12 ? 'PM' : 'AM';
@@ -72,8 +89,18 @@ class _ModuleScreenState extends State<ModuleScreen> {
 
   String _formatDateShort(DateTime dt) {
     const months = [
-      'Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun',
-      'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec',
+      'Jan',
+      'Feb',
+      'Mar',
+      'Apr',
+      'May',
+      'Jun',
+      'Jul',
+      'Aug',
+      'Sep',
+      'Oct',
+      'Nov',
+      'Dec',
     ];
     return '${months[dt.month - 1]} ${dt.day}, ${dt.year}';
   }
@@ -96,11 +123,598 @@ class _ModuleScreenState extends State<ModuleScreen> {
     if (mounted) setState(() {});
   }
 
+  Future<void> _changeCustomerServiceStatus(
+    CustomerBooking booking,
+    String newStatus,
+  ) async {
+    if (newStatus == 'Archived') {
+      await _archiveCustomerBooking(booking);
+      return;
+    }
+
+
+
+    final error = AppData.instance.updateBookingServiceStatus(
+      booking.id,
+      newStatus,
+    );
+    if (error != null) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text(error), backgroundColor: Colors.redAccent),
+        );
+      }
+      return;
+    }
+    if (mounted) {
+      setState(() {});
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            'Status updated to $newStatus for ${booking.customerName}',
+          ),
+          backgroundColor: AppColors.success,
+        ),
+      );
+    }
+  }
+
+  Future<void> _archiveCustomerBooking(CustomerBooking booking) async {
+    if (booking.balance > 0) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text(
+            'Cannot archive! The payment must be fully paid first.',
+          ),
+          backgroundColor: Colors.redAccent,
+        ),
+      );
+      return;
+    }
+
+    if (booking.serviceStatus != 'Released') {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text(
+            'Only released vehicles can be archived! Please release the vehicle first.',
+          ),
+          backgroundColor: Colors.redAccent,
+        ),
+      );
+      return;
+    }
+
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Warning: Archive Record?'),
+        content: Text(
+          'Are you sure you want to archive ${booking.customerName}\'s booking? This moves it to Archives.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, false),
+            child: const Text('Cancel'),
+          ),
+          FilledButton(
+            style: FilledButton.styleFrom(backgroundColor: AppColors.burgundy),
+            onPressed: () => Navigator.pop(ctx, true),
+            child: const Text('Archive'),
+          ),
+        ],
+      ),
+    );
+
+    if (confirmed == true) {
+      final success = AppData.instance.archiveBooking(booking.id);
+      if (success && mounted) {
+        setState(() {});
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text('${booking.customerName} moved to Archives.'),
+            backgroundColor: AppColors.burgundy,
+          ),
+        );
+      }
+    }
+  }
+
+  Future<void> _editCustomerBooking(CustomerBooking booking) async {
+    final result = await Navigator.push<bool>(
+      context,
+      MaterialPageRoute(builder: (_) => AddCustomerScreen(booking: booking)),
+    );
+    if (result == true && mounted) {
+      setState(() {});
+    }
+  }
+
+  void _confirmDeleteCustomerBooking(CustomerBooking booking) {
+    showDialog(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        backgroundColor: Colors.white,
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+        title: const Row(
+          children: [
+            Icon(
+              Icons.warning_amber_rounded,
+              color: Colors.redAccent,
+              size: 24,
+            ),
+            SizedBox(width: 8),
+            Text(
+              'Delete Booking?',
+              style: TextStyle(fontWeight: FontWeight.w800, fontSize: 17),
+            ),
+          ],
+        ),
+        content: Text(
+          'Are you sure you want to permanently delete the booking for ${booking.customerName} (${booking.vehicleDisplay})? This action cannot be undone.',
+          style: const TextStyle(fontSize: 14, color: AppColors.ink),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx),
+            child: const Text(
+              'Cancel',
+              style: TextStyle(color: AppColors.muted),
+            ),
+          ),
+          FilledButton(
+            style: FilledButton.styleFrom(backgroundColor: Colors.redAccent),
+            onPressed: () {
+              AppData.instance.removeBooking(booking.id);
+              Navigator.pop(ctx);
+              if (mounted) {
+                setState(() {});
+                ScaffoldMessenger.of(context).showSnackBar(
+                  SnackBar(
+                    content: Text(
+                      'Booking for ${booking.customerName} deleted.',
+                    ),
+                    backgroundColor: Colors.redAccent,
+                  ),
+                );
+              }
+            },
+            child: const Text('Delete'),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Future<void> _confirmArchiveFromPayment(CustomerBooking booking) async {
+    if (booking.balance > 0) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text(
+            'Cannot archive! The payment must be fully paid first.',
+          ),
+          backgroundColor: Colors.redAccent,
+        ),
+      );
+      return;
+    }
+
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        backgroundColor: Colors.white,
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+        title: const Row(
+          children: [
+            Icon(Icons.archive_outlined, color: AppColors.burgundy, size: 22),
+            SizedBox(width: 8),
+            Text(
+              'Archive Record',
+              style: TextStyle(fontWeight: FontWeight.w800, fontSize: 17),
+            ),
+          ],
+        ),
+        content: Text(
+          'Are you sure you want to archive this record for ${booking.customerName} (${booking.vehicleDisplay})? This will move it to the Archives section.',
+          style: const TextStyle(fontSize: 14, color: AppColors.ink),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, false),
+            child: const Text(
+              'Cancel',
+              style: TextStyle(color: AppColors.muted),
+            ),
+          ),
+          FilledButton(
+            style: FilledButton.styleFrom(backgroundColor: AppColors.burgundy),
+            onPressed: () => Navigator.pop(ctx, true),
+            child: const Text('Archive'),
+          ),
+        ],
+      ),
+    );
+
+    if (confirmed == true) {
+      booking.serviceStatus = 'Released';
+      booking.isArchived = true;
+      AppData.instance.updateBooking(booking);
+      if (mounted) {
+        setState(() {});
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text('${booking.customerName} moved to Archives.'),
+            backgroundColor: AppColors.burgundy,
+          ),
+        );
+      }
+    }
+  }
+
+  Future<void> _confirmRestoreBooking(CustomerBooking booking) async {
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        backgroundColor: Colors.white,
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+        title: const Row(
+          children: [
+            Icon(Icons.unarchive_outlined, color: AppColors.burgundy, size: 22),
+            SizedBox(width: 8),
+            Text(
+              'Restore Record?',
+              style: TextStyle(fontWeight: FontWeight.w800, fontSize: 17),
+            ),
+          ],
+        ),
+        content: Text(
+          'Are you sure you want to restore ${booking.customerName}\'s booking back to active records?',
+          style: const TextStyle(fontSize: 14, color: AppColors.ink),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, false),
+            child: const Text(
+              'Cancel',
+              style: TextStyle(color: AppColors.muted),
+            ),
+          ),
+          FilledButton(
+            style: FilledButton.styleFrom(backgroundColor: AppColors.burgundy),
+            onPressed: () => Navigator.pop(ctx, true),
+            child: const Text('Restore'),
+          ),
+        ],
+      ),
+    );
+
+    if (confirmed == true) {
+      AppData.instance.unarchiveBooking(booking.id);
+      if (mounted) {
+        setState(() {});
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text('${booking.customerName} restored to active list.'),
+            backgroundColor: AppColors.success,
+          ),
+        );
+      }
+    }
+  }
+
+  void _viewMaterialDetail(MaterialItem mat) {
+    showDialog(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        backgroundColor: Colors.white,
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+        title: Row(
+          children: [
+            const Icon(Icons.inventory_2, color: AppColors.burgundy, size: 22),
+            const SizedBox(width: 8),
+            Expanded(
+              child: Text(
+                mat.name,
+                style: const TextStyle(
+                  fontWeight: FontWeight.w800,
+                  fontSize: 17,
+                ),
+              ),
+            ),
+          ],
+        ),
+        content: SizedBox(
+          width: 450,
+          child: SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                if (mat.receiptPath != null) ...[
+                  ClipRRect(
+                    borderRadius: BorderRadius.circular(8),
+                    child: GestureDetector(
+                      onTap: () => _viewPhoto(mat.receiptPath!),
+                      child: Stack(
+                        alignment: Alignment.bottomRight,
+                        children: [
+                          Image.file(
+                            File(mat.receiptPath!),
+                            height: 180,
+                            width: double.infinity,
+                            fit: BoxFit.cover,
+                            errorBuilder: (context, error, stackTrace) =>
+                                Container(
+                                  height: 120,
+                                  color: AppColors.paper,
+                                  child: const Center(
+                                    child: Text('Photo not available'),
+                                  ),
+                                ),
+                          ),
+                          Container(
+                            margin: const EdgeInsets.all(8),
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 8,
+                              vertical: 4,
+                            ),
+                            decoration: BoxDecoration(
+                              color: Colors.black54,
+                              borderRadius: BorderRadius.circular(6),
+                            ),
+                            child: const Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                Icon(
+                                  Icons.zoom_in,
+                                  color: Colors.white,
+                                  size: 14,
+                                ),
+                                SizedBox(width: 4),
+                                Text(
+                                  'Tap to zoom',
+                                  style: TextStyle(
+                                    color: Colors.white,
+                                    fontSize: 11,
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                  const SizedBox(height: 12),
+                ],
+                Container(
+                  padding: const EdgeInsets.all(12),
+                  decoration: BoxDecoration(
+                    color: AppColors.paper,
+                    borderRadius: BorderRadius.circular(10),
+                    border: Border.all(color: AppColors.border),
+                  ),
+                  child: Row(
+                    mainAxisAlignment: MainAxisAlignment.spaceAround,
+                    children: [
+                      Column(
+                        children: [
+                          const Text(
+                            'Total Items',
+                            style: TextStyle(
+                              color: AppColors.muted,
+                              fontSize: 11,
+                            ),
+                          ),
+                          const SizedBox(height: 2),
+                          Text(
+                            '${mat.items.isNotEmpty ? mat.items.length : mat.quantity}',
+                            style: const TextStyle(
+                              fontWeight: FontWeight.w800,
+                              fontSize: 16,
+                              color: AppColors.ink,
+                            ),
+                          ),
+                        ],
+                      ),
+                      Column(
+                        children: [
+                          const Text(
+                            'Overall Expense',
+                            style: TextStyle(
+                              color: AppColors.muted,
+                              fontSize: 11,
+                            ),
+                          ),
+                          const SizedBox(height: 2),
+                          Text(
+                            '₱${mat.totalExpense.toCurrency()}',
+                            style: const TextStyle(
+                              fontWeight: FontWeight.w800,
+                              fontSize: 16,
+                              color: AppColors.burgundy,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ],
+                  ),
+                ),
+                if (mat.items.isNotEmpty) ...[
+                  const SizedBox(height: 14),
+                  const Text(
+                    'Products Breakdown',
+                    style: TextStyle(
+                      fontWeight: FontWeight.w700,
+                      fontSize: 13,
+                      color: AppColors.ink,
+                    ),
+                  ),
+                  const SizedBox(height: 6),
+                  SingleChildScrollView(
+                    scrollDirection: Axis.horizontal,
+                    child: DataTable(
+                      headingRowHeight: 36,
+                      dataRowMinHeight: 36,
+                      dataRowMaxHeight: 44,
+                      columns: const [
+                        DataColumn(
+                          label: Text(
+                            'Product',
+                            style: TextStyle(
+                              fontWeight: FontWeight.w700,
+                              fontSize: 12,
+                            ),
+                          ),
+                        ),
+                        DataColumn(
+                          label: Text(
+                            'Qty',
+                            style: TextStyle(
+                              fontWeight: FontWeight.w700,
+                              fontSize: 12,
+                            ),
+                          ),
+                          numeric: true,
+                        ),
+                        DataColumn(
+                          label: Text(
+                            'Price',
+                            style: TextStyle(
+                              fontWeight: FontWeight.w700,
+                              fontSize: 12,
+                            ),
+                          ),
+                          numeric: true,
+                        ),
+                        DataColumn(
+                          label: Text(
+                            'Total',
+                            style: TextStyle(
+                              fontWeight: FontWeight.w700,
+                              fontSize: 12,
+                            ),
+                          ),
+                          numeric: true,
+                        ),
+                      ],
+                      rows: mat.items
+                          .map(
+                            (it) => DataRow(
+                              cells: [
+                                DataCell(
+                                  Text(
+                                    it.name,
+                                    style: const TextStyle(fontSize: 12),
+                                  ),
+                                ),
+                                DataCell(
+                                  Text(
+                                    '${it.quantity}',
+                                    style: const TextStyle(fontSize: 12),
+                                  ),
+                                ),
+                                DataCell(
+                                  Text(
+                                    '₱${it.price.toCurrency()}',
+                                    style: const TextStyle(fontSize: 12),
+                                  ),
+                                ),
+                                DataCell(
+                                  Text(
+                                    '₱${it.subtotal.toCurrency()}',
+                                    style: const TextStyle(
+                                      fontSize: 12,
+                                      fontWeight: FontWeight.w700,
+                                      color: AppColors.burgundy,
+                                    ),
+                                  ),
+                                ),
+                              ],
+                            ),
+                          )
+                          .toList(),
+                    ),
+                  ),
+                ],
+              ],
+            ),
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx),
+            child: const Text('Close'),
+          ),
+          FilledButton.tonalIcon(
+            onPressed: () {
+              Navigator.pop(ctx);
+              _editMaterial(mat);
+            },
+            icon: const Icon(Icons.edit, size: 14),
+            label: const Text('Edit'),
+          ),
+        ],
+      ),
+    );
+  }
+
+  void _confirmDeleteMaterial(AppData data, MaterialItem mat) {
+    showDialog(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        backgroundColor: Colors.white,
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+        title: const Row(
+          children: [
+            Icon(
+              Icons.warning_amber_rounded,
+              color: Colors.redAccent,
+              size: 24,
+            ),
+            SizedBox(width: 8),
+            Text('Delete Material Record?'),
+          ],
+        ),
+        content: Text(
+          'Are you sure you want to delete "${mat.name}"? This action cannot be undone.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx),
+            child: const Text(
+              'Cancel',
+              style: TextStyle(color: AppColors.muted),
+            ),
+          ),
+          FilledButton(
+            style: FilledButton.styleFrom(backgroundColor: Colors.redAccent),
+            onPressed: () {
+              data.removeMaterial(mat);
+              Navigator.pop(ctx);
+              if (mounted) {
+                setState(() {});
+                ScaffoldMessenger.of(context).showSnackBar(
+                  SnackBar(
+                    content: Text('"${mat.name}" deleted.'),
+                    backgroundColor: Colors.redAccent,
+                  ),
+                );
+              }
+            },
+            child: const Text('Delete'),
+          ),
+        ],
+      ),
+    );
+  }
+
   void _openAddGenericRecord() async {
     final result = await Navigator.push<bool>(
       context,
       MaterialPageRoute(
-        builder: (_) => _AddGenericRecordScreen(module: widget.module),
+        builder: (_) => widget.module == AppModule.materials
+            ? const AddMaterialScreen()
+            : _AddGenericRecordScreen(module: widget.module),
       ),
     );
     if (result == true && mounted) {
@@ -111,7 +725,7 @@ class _ModuleScreenState extends State<ModuleScreen> {
   // Quick dialog to record installment payment on vehicle
   void _openRecordPaymentDialog(CustomerBooking booking) {
     final amountController = TextEditingController(
-      text: booking.balance.toStringAsFixed(0),
+      text: booking.balance.toCurrency(),
     );
     String method = 'Cash';
     final noteController = TextEditingController();
@@ -132,8 +746,9 @@ class _ModuleScreenState extends State<ModuleScreen> {
               color: AppColors.ink,
             ),
           ),
-          content: Column(
-            mainAxisSize: MainAxisSize.min,
+          content: SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               Text(
@@ -145,7 +760,7 @@ class _ModuleScreenState extends State<ModuleScreen> {
                 mainAxisAlignment: MainAxisAlignment.spaceBetween,
                 children: [
                   Text(
-                    'Balance: ₱${booking.balance.toStringAsFixed(0)}',
+                    'Balance: ₱${booking.balance.toCurrency()}',
                     style: const TextStyle(
                       fontWeight: FontWeight.w700,
                       color: AppColors.burgundy,
@@ -153,8 +768,11 @@ class _ModuleScreenState extends State<ModuleScreen> {
                     ),
                   ),
                   Text(
-                    'Total: ₱${booking.totalAmount.toStringAsFixed(0)}',
-                    style: const TextStyle(fontSize: 12, color: AppColors.muted),
+                    'Total: ₱${booking.totalAmount.toCurrency()}',
+                    style: const TextStyle(
+                      fontSize: 12,
+                      color: AppColors.muted,
+                    ),
                   ),
                 ],
               ),
@@ -204,14 +822,28 @@ class _ModuleScreenState extends State<ModuleScreen> {
               ),
             ],
           ),
-          actions: [
-            TextButton(
+        ),
+        actions: [
+          TextButton(
               onPressed: () => Navigator.pop(ctx),
               child: const Text('Cancel'),
             ),
             FilledButton(
               onPressed: () {
-                final pay = double.tryParse(amountController.text.trim().replaceAll(',', '')) ?? 0.0;
+                final pay =
+                    double.tryParse(
+                      amountController.text.trim().replaceAll(',', ''),
+                    ) ??
+                    0.0;
+                if (pay > booking.balance) {
+                  ScaffoldMessenger.of(context).showSnackBar(
+                    const SnackBar(
+                      content: Text('Cannot record payment: Amount exceeds the remaining balance.'),
+                      backgroundColor: Colors.redAccent,
+                    ),
+                  );
+                  return;
+                }
                 if (pay > 0) {
                   AppData.instance.recordAdditionalPayment(
                     bookingId: booking.id,
@@ -224,7 +856,7 @@ class _ModuleScreenState extends State<ModuleScreen> {
                   ScaffoldMessenger.of(context).showSnackBar(
                     SnackBar(
                       content: Text(
-                        '₱${pay.toStringAsFixed(0)} payment recorded for ${booking.customerName}! Remaining balance: ₱${booking.balance.toStringAsFixed(0)}',
+                        '₱${pay.toCurrency()} payment recorded for ${booking.customerName}! Remaining balance: ₱${booking.balance.toCurrency()}',
                       ),
                       backgroundColor: AppColors.success,
                     ),
@@ -285,7 +917,20 @@ class _ModuleScreenState extends State<ModuleScreen> {
 
     return Scaffold(
       backgroundColor: AppColors.paper,
+      drawer: TmdsDrawer(
+        currentRoute:
+            (widget.module == AppModule.customers &&
+                widget.initialFilter == 'Archived')
+            ? 'Archives'
+            : title,
+      ),
       appBar: AppBar(
+        leading: Builder(
+          builder: (context) => IconButton(
+            icon: const Icon(Icons.menu, color: AppColors.ink),
+            onPressed: () => Scaffold.of(context).openDrawer(),
+          ),
+        ),
         title: Text(
           title,
           style: const TextStyle(
@@ -301,36 +946,23 @@ class _ModuleScreenState extends State<ModuleScreen> {
               icon: const Icon(Icons.person_add_alt_1),
               onPressed: _openAddCustomerAndService,
             ),
-          if (widget.module == AppModule.employees ||
-              widget.module == AppModule.materials)
-            IconButton(
-              tooltip: 'Add ${switch (widget.module) {
-                AppModule.employees => 'Employee',
-                AppModule.materials => 'Material Record',
-                _ => 'Item',
-              }}',
-              icon: const Icon(Icons.add),
-              onPressed: _openAddGenericRecord,
-            ),
         ],
       ),
       floatingActionButton:
           (widget.module == AppModule.employees ||
-                  widget.module == AppModule.materials)
-              ? FloatingActionButton.extended(
-                  onPressed: _openAddGenericRecord,
-                  backgroundColor: AppColors.burgundy,
-                  foregroundColor: Colors.white,
-                  icon: const Icon(Icons.add),
-                  label: Text(
-                    switch (widget.module) {
-                      AppModule.employees => 'Add Employee',
-                      AppModule.materials => 'Add Material Record',
-                      _ => 'Add',
-                    },
-                  ),
-                )
-              : null,
+              widget.module == AppModule.materials)
+          ? FloatingActionButton.extended(
+              onPressed: _openAddGenericRecord,
+              backgroundColor: AppColors.burgundy,
+              foregroundColor: Colors.white,
+              icon: const Icon(Icons.add),
+              label: Text(switch (widget.module) {
+                AppModule.employees => 'Add Employee',
+                AppModule.materials => 'Add Material Record',
+                _ => 'Add',
+              }),
+            )
+          : null,
       body: body,
     );
   }
@@ -347,6 +979,8 @@ class _ModuleScreenState extends State<ModuleScreen> {
           return _buildEmployeesView(data);
         } else if (widget.module == AppModule.materials) {
           return _buildMaterialsView(data);
+        } else if (widget.module == AppModule.archives) {
+          return _buildArchivesView(data);
         } else {
           return _buildPaymentsView(data);
         }
@@ -357,9 +991,7 @@ class _ModuleScreenState extends State<ModuleScreen> {
   // --- 1. CUSTOMERS & SERVICES VIEW ---
   Widget _buildCustomersAndServicesView(AppData data) {
     final query = searchController.text.trim().toLowerCase();
-    final sourceList = _selectedFilter == 'Archived'
-        ? data.archivedBookings
-        : data.activeBookings;
+    final sourceList = data.activeBookings;
     final items = sourceList.where((booking) {
       final matchesSearch =
           booking.customerName.toLowerCase().contains(query) ||
@@ -371,10 +1003,12 @@ class _ModuleScreenState extends State<ModuleScreen> {
       final matchesFilter = switch (_selectedFilter) {
         'All' => true,
         'Pending' => booking.serviceStatus == 'Pending',
-        'Working' => booking.serviceStatus == 'Working',
+        'In Progress' ||
+        'In-Progress' =>
+          booking.serviceStatus == 'In Progress' ||
+          booking.serviceStatus == 'In-Progress' ||
+          booking.serviceStatus == 'Working',
         'Completed' => booking.serviceStatus == 'Completed',
-        'Released' => booking.serviceStatus == 'Released',
-        'Archived' => true,
         _ => true,
       };
 
@@ -403,51 +1037,29 @@ class _ModuleScreenState extends State<ModuleScreen> {
             onChanged: (_) => setState(() {}),
           ),
         ),
-        SingleChildScrollView(
-          scrollDirection: Axis.horizontal,
-          padding: const EdgeInsets.symmetric(horizontal: 16),
-          child: Row(
-            children: [
-              _buildFilterChip('All'),
-              const SizedBox(width: 8),
-              _buildFilterChip('Pending'),
-              const SizedBox(width: 8),
-              _buildFilterChip('Working'),
-              const SizedBox(width: 8),
-              _buildFilterChip('Completed'),
-              const SizedBox(width: 8),
-              _buildFilterChip('Released'),
-              const SizedBox(width: 8),
-              _buildFilterChip('Archived'),
-            ],
+        SizedBox(
+          width: double.infinity,
+          child: SingleChildScrollView(
+            scrollDirection: Axis.horizontal,
+            physics: const BouncingScrollPhysics(),
+            padding: const EdgeInsets.symmetric(horizontal: 16),
+            child: Row(
+              children: [
+                _buildFilterChip('All'),
+                const SizedBox(width: 8),
+                _buildFilterChip('Pending'),
+                const SizedBox(width: 8),
+                _buildFilterChip('In Progress'),
+                const SizedBox(width: 8),
+                _buildFilterChip('Completed'),
+              ],
+            ),
           ),
         ),
         const SizedBox(height: 8),
         Expanded(
           child: items.isEmpty
-              ? Center(
-                  child: Column(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      const Icon(
-                        Icons.directions_car_outlined,
-                        size: 48,
-                        color: AppColors.muted,
-                      ),
-                      const SizedBox(height: 8),
-                      const Text(
-                        'No bookings match your filter.',
-                        style: TextStyle(color: AppColors.muted),
-                      ),
-                      const SizedBox(height: 12),
-                      OutlinedButton.icon(
-                        onPressed: _openAddCustomerAndService,
-                        icon: const Icon(Icons.add),
-                        label: const Text('Add Customer & Service'),
-                      ),
-                    ],
-                  ),
-                )
+              ? const SizedBox.shrink()
               : ListView.separated(
                   padding: const EdgeInsets.fromLTRB(16, 8, 16, 80),
                   itemCount: items.length,
@@ -481,6 +1093,73 @@ class _ModuleScreenState extends State<ModuleScreen> {
                                     ),
                                   ),
                                   StatusBadge(booking.serviceStatus),
+                                  const SizedBox(width: 4),
+                                  PopupMenuButton<String>(
+                                    padding: EdgeInsets.zero,
+                                    icon: const Icon(
+                                      Icons.more_vert,
+                                      size: 20,
+                                      color: AppColors.muted,
+                                    ),
+                                    onSelected: (action) {
+                                      if (action == 'view') {
+                                        _openServiceDetails(booking);
+                                      } else if (action == 'edit') {
+                                        _editCustomerBooking(booking);
+                                      } else if (action == 'delete') {
+                                        _confirmDeleteCustomerBooking(booking);
+                                      }
+                                    },
+                                    itemBuilder: (_) => const [
+                                      PopupMenuItem(
+                                        value: 'view',
+                                        child: Row(
+                                          children: [
+                                            Icon(
+                                              Icons.visibility_outlined,
+                                              size: 18,
+                                              color: AppColors.ink,
+                                            ),
+                                            SizedBox(width: 8),
+                                            Text('View Details'),
+                                          ],
+                                        ),
+                                      ),
+                                      PopupMenuItem(
+                                        value: 'edit',
+                                        child: Row(
+                                          children: [
+                                            Icon(
+                                              Icons.edit_outlined,
+                                              size: 18,
+                                              color: AppColors.ink,
+                                            ),
+                                            SizedBox(width: 8),
+                                            Text('Edit Booking'),
+                                          ],
+                                        ),
+                                      ),
+                                      PopupMenuItem(
+                                        value: 'delete',
+                                        child: Row(
+                                          children: [
+                                            Icon(
+                                              Icons.delete_outline,
+                                              size: 18,
+                                              color: Colors.redAccent,
+                                            ),
+                                            SizedBox(width: 8),
+                                            Text(
+                                              'Delete',
+                                              style: TextStyle(
+                                                color: Colors.redAccent,
+                                              ),
+                                            ),
+                                          ],
+                                        ),
+                                      ),
+                                    ],
+                                  ),
                                 ],
                               ),
                               const SizedBox(height: 4),
@@ -492,17 +1171,18 @@ class _ModuleScreenState extends State<ModuleScreen> {
                                     color: AppColors.muted,
                                   ),
                                   const SizedBox(width: 6),
-                                  Text(
-                                    booking.vehicleDisplay,
-                                    style: const TextStyle(
-                                      fontWeight: FontWeight.w600,
-                                      fontSize: 13,
-                                      color: AppColors.muted,
+                                  Expanded(
+                                    child: Text(
+                                      '${booking.vehicleDisplay} • ${_formatDate(booking.createdAt)}',
+                                      style: const TextStyle(
+                                        fontSize: 12,
+                                        color: AppColors.muted,
+                                      ),
+                                      overflow: TextOverflow.ellipsis,
                                     ),
                                   ),
-                                  const Spacer(),
                                   Text(
-                                    '₱${booking.totalAmount.toStringAsFixed(0)}',
+                                    '₱${booking.totalAmount.toCurrency()}',
                                     style: const TextStyle(
                                       fontWeight: FontWeight.w800,
                                       color: AppColors.burgundy,
@@ -536,7 +1216,7 @@ class _ModuleScreenState extends State<ModuleScreen> {
                               Row(
                                 children: [
                                   Text(
-                                    'Paid: ₱${booking.actualAmountPaid.toStringAsFixed(0)} • Bal: ₱${booking.balance.toStringAsFixed(0)}',
+                                    'Paid: ₱${booking.actualAmountPaid.toCurrency()} • Bal: ₱${booking.balance.toCurrency()}',
                                     style: TextStyle(
                                       fontSize: 12,
                                       fontWeight: FontWeight.w700,
@@ -546,60 +1226,59 @@ class _ModuleScreenState extends State<ModuleScreen> {
                                     ),
                                   ),
                                   const Spacer(),
-                                  if (booking.balance > 0)
-                                    TextButton.icon(
+                                  if (booking.serviceStatus == 'Working') ...[
+                                    FilledButton.tonalIcon(
                                       onPressed: () =>
-                                          _openRecordPaymentDialog(booking),
+                                          _changeCustomerServiceStatus(
+                                            booking,
+                                            'Completed',
+                                          ),
                                       icon: const Icon(
-                                        Icons.payment,
+                                        Icons.check_circle_outline,
                                         size: 14,
-                                        color: AppColors.burgundy,
                                       ),
                                       label: const Text(
-                                        'Pay Bal',
+                                        'Complete',
                                         style: TextStyle(
                                           fontSize: 11,
-                                          color: AppColors.burgundy,
                                           fontWeight: FontWeight.w700,
                                         ),
                                       ),
-                                      style: TextButton.styleFrom(
+                                      style: FilledButton.styleFrom(
+                                        visualDensity: VisualDensity.compact,
                                         padding: const EdgeInsets.symmetric(
-                                          horizontal: 8,
+                                          horizontal: 10,
                                           vertical: 0,
                                         ),
-                                        minimumSize: Size.zero,
-                                        tapTargetSize: MaterialTapTargetSize
-                                            .shrinkWrap,
+                                        minimumSize: const Size(0, 30),
                                       ),
                                     ),
-                                  const SizedBox(width: 4),
-                                  TextButton.icon(
-                                    onPressed: () => Navigator.push(
-                                      context,
-                                      MaterialPageRoute(
-                                        builder: (_) =>
-                                            ReceiptScreen(booking: booking),
+                                  ] else if (booking.serviceStatus == 'Completed' && booking.paymentStatus == 'Paid') ...[
+                                    OutlinedButton.icon(
+                                      onPressed: () =>
+                                          _archiveCustomerBooking(booking),
+                                      icon: const Icon(
+                                        Icons.archive_outlined,
+                                        size: 14,
+                                      ),
+                                      label: const Text(
+                                        'Archive',
+                                        style: TextStyle(
+                                          fontSize: 11,
+                                          fontWeight: FontWeight.w700,
+                                        ),
+                                      ),
+                                      style: OutlinedButton.styleFrom(
+                                        foregroundColor: AppColors.muted,
+                                        visualDensity: VisualDensity.compact,
+                                        padding: const EdgeInsets.symmetric(
+                                          horizontal: 10,
+                                          vertical: 0,
+                                        ),
+                                        minimumSize: const Size(0, 30),
                                       ),
                                     ),
-                                    icon: const Icon(
-                                      Icons.receipt_long_outlined,
-                                      size: 14,
-                                    ),
-                                    label: const Text(
-                                      'Receipt',
-                                      style: TextStyle(fontSize: 11),
-                                    ),
-                                    style: TextButton.styleFrom(
-                                      padding: const EdgeInsets.symmetric(
-                                        horizontal: 8,
-                                        vertical: 0,
-                                      ),
-                                      minimumSize: Size.zero,
-                                      tapTargetSize:
-                                          MaterialTapTargetSize.shrinkWrap,
-                                    ),
-                                  ),
+                                  ],
                                 ],
                               ),
                             ],
@@ -638,7 +1317,7 @@ class _ModuleScreenState extends State<ModuleScreen> {
 
   // --- 2. PAYMENTS VIEW ---
   Widget _buildPaymentsView(AppData data) {
-    final filtered = data.bookings.where((b) {
+    final filtered = data.activeBookings.where((b) {
       if (_paymentFilter == 'All') return true;
       if (_paymentFilter == 'Paid') return b.paymentStatus == 'Paid';
       if (_paymentFilter == 'Partial') return b.paymentStatus == 'Partial';
@@ -649,17 +1328,25 @@ class _ModuleScreenState extends State<ModuleScreen> {
     return Column(
       children: [
         Padding(
-          padding: const EdgeInsets.fromLTRB(16, 12, 16, 4),
-          child: Row(
-            children: [
-              _buildPaymentFilterChip('All'),
-              const SizedBox(width: 8),
-              _buildPaymentFilterChip('Paid'),
-              const SizedBox(width: 8),
-              _buildPaymentFilterChip('Partial'),
-              const SizedBox(width: 8),
-              _buildPaymentFilterChip('Unpaid'),
-            ],
+          padding: const EdgeInsets.symmetric(vertical: 8),
+          child: SizedBox(
+            width: double.infinity,
+            child: SingleChildScrollView(
+              scrollDirection: Axis.horizontal,
+              physics: const BouncingScrollPhysics(),
+              padding: const EdgeInsets.symmetric(horizontal: 16),
+              child: Row(
+                children: [
+                  _buildPaymentFilterChip('All'),
+                  const SizedBox(width: 8),
+                  _buildPaymentFilterChip('Paid'),
+                  const SizedBox(width: 8),
+                  _buildPaymentFilterChip('Partial'),
+                  const SizedBox(width: 8),
+                  _buildPaymentFilterChip('Unpaid'),
+                ],
+              ),
+            ),
           ),
         ),
         Expanded(
@@ -677,45 +1364,191 @@ class _ModuleScreenState extends State<ModuleScreen> {
                         borderRadius: BorderRadius.circular(12),
                         side: const BorderSide(color: AppColors.border),
                       ),
-                      child: ListTile(
-                        onTap: () => _openServiceDetails(booking),
-                        leading: CircleAvatar(
-                          backgroundColor: booking.paymentStatus == 'Paid'
-                              ? AppColors.success.withValues(alpha: 0.15)
-                              : AppColors.burgundyLight,
-                          child: Icon(
-                            Icons.payments_outlined,
-                            color: booking.paymentStatus == 'Paid'
-                                ? AppColors.success
-                                : AppColors.burgundy,
-                          ),
-                        ),
-                        title: Text(
-                          booking.customerName,
-                          style: const TextStyle(fontWeight: FontWeight.w700),
-                        ),
-                        subtitle: Text(
-                          '${booking.vehicleDisplay} • Total: ₱${booking.totalAmount.toStringAsFixed(0)}\n'
-                          'Paid: ₱${booking.actualAmountPaid.toStringAsFixed(0)} • Bal: ₱${booking.balance.toStringAsFixed(0)}',
-                        ),
-                        isThreeLine: true,
-                        trailing: Column(
-                          mainAxisAlignment: MainAxisAlignment.center,
-                          crossAxisAlignment: CrossAxisAlignment.end,
+                      child: Padding(
+                        padding: const EdgeInsets.all(14),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
-                            StatusBadge(booking.paymentStatus),
-                            if (booking.balance > 0)
-                              Padding(
-                                padding: const EdgeInsets.only(top: 4),
-                                child: Text(
-                                  'Due: ₱${booking.balance.toStringAsFixed(0)}',
-                                  style: const TextStyle(
-                                    fontSize: 11,
-                                    fontWeight: FontWeight.w800,
-                                    color: AppColors.burgundy,
+                            Row(
+                              children: [
+                                CircleAvatar(
+                                  radius: 18,
+                                  backgroundColor:
+                                      booking.paymentStatus == 'Paid'
+                                      ? AppColors.success.withValues(
+                                          alpha: 0.15,
+                                        )
+                                      : AppColors.burgundyLight,
+                                  child: Icon(
+                                    Icons.payments_outlined,
+                                    size: 20,
+                                    color: booking.paymentStatus == 'Paid'
+                                        ? AppColors.success
+                                        : AppColors.burgundy,
                                   ),
                                 ),
-                              ),
+                                const SizedBox(width: 10),
+                                Expanded(
+                                  child: Column(
+                                    crossAxisAlignment:
+                                        CrossAxisAlignment.start,
+                                    children: [
+                                      Text(
+                                        booking.customerName,
+                                        style: const TextStyle(
+                                          fontWeight: FontWeight.w800,
+                                          fontSize: 15,
+                                        ),
+                                      ),
+                                      Text(
+                                        '${booking.vehicleDisplay} • ${_formatDate(booking.createdAt)}',
+                                        style: const TextStyle(
+                                          color: AppColors.muted,
+                                          fontSize: 12,
+                                        ),
+                                        overflow: TextOverflow.ellipsis,
+                                      ),
+                                    ],
+                                  ),
+                                ),
+                                Column(
+                                  crossAxisAlignment: CrossAxisAlignment.end,
+                                  children: [
+                                    StatusBadge(booking.paymentStatus),
+                                    if (booking.balance > 0)
+                                      Padding(
+                                        padding: const EdgeInsets.only(top: 4),
+                                        child: Text(
+                                          'Due: ₱${booking.balance.toCurrency()}',
+                                          style: const TextStyle(
+                                            fontSize: 11,
+                                            fontWeight: FontWeight.w800,
+                                            color: AppColors.burgundy,
+                                          ),
+                                        ),
+                                      ),
+                                  ],
+                                ),
+                              ],
+                            ),
+                            const Divider(height: 16),
+                            Row(
+                              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                              children: [
+                                Text(
+                                  'Paid: ₱${booking.actualAmountPaid.toCurrency()} / ₱${booking.totalAmount.toCurrency()}',
+                                  style: TextStyle(
+                                    fontSize: 12,
+                                    fontWeight: FontWeight.w700,
+                                    color: booking.balance <= 0
+                                        ? AppColors.success
+                                        : AppColors.ink,
+                                  ),
+                                ),
+                                if (booking.balance > 0)
+                                  Text(
+                                    'Bal: ₱${booking.balance.toCurrency()}',
+                                    style: const TextStyle(
+                                      fontSize: 12,
+                                      fontWeight: FontWeight.w800,
+                                      color: AppColors.burgundy,
+                                    ),
+                                  ),
+                              ],
+                            ),
+                            const SizedBox(height: 10),
+                            Row(
+                              children: [
+                                if (booking.balance > 0) ...[
+                                  Expanded(
+                                    flex: 3,
+                                    child: FilledButton.tonalIcon(
+                                      onPressed: () =>
+                                          _openRecordPaymentDialog(booking),
+                                      icon: const Icon(Icons.payment, size: 14),
+                                      label: const Text(
+                                        'Record Pay',
+                                        style: TextStyle(
+                                          fontSize: 11,
+                                          fontWeight: FontWeight.w700,
+                                        ),
+                                        overflow: TextOverflow.ellipsis,
+                                      ),
+                                      style: FilledButton.styleFrom(
+                                        visualDensity: VisualDensity.compact,
+                                        padding: const EdgeInsets.symmetric(
+                                          horizontal: 6,
+                                          vertical: 0,
+                                        ),
+                                        minimumSize: const Size(0, 32),
+                                      ),
+                                    ),
+                                  ),
+                                  const SizedBox(width: 6),
+                                ],
+                                Expanded(
+                                  flex: 2,
+                                  child: OutlinedButton.icon(
+                                    onPressed: () => Navigator.push(
+                                      context,
+                                      MaterialPageRoute(
+                                        builder: (_) =>
+                                            ReceiptScreen(booking: booking),
+                                      ),
+                                    ),
+                                    icon: const Icon(
+                                      Icons.receipt_long_outlined,
+                                      size: 14,
+                                    ),
+                                    label: const Text(
+                                      'Receipt',
+                                      style: TextStyle(
+                                        fontSize: 11,
+                                        fontWeight: FontWeight.w700,
+                                      ),
+                                      overflow: TextOverflow.ellipsis,
+                                    ),
+                                    style: OutlinedButton.styleFrom(
+                                      visualDensity: VisualDensity.compact,
+                                      padding: const EdgeInsets.symmetric(
+                                        horizontal: 6,
+                                        vertical: 0,
+                                      ),
+                                      minimumSize: const Size(0, 32),
+                                    ),
+                                  ),
+                                ),
+                                const SizedBox(width: 6),
+                                Expanded(
+                                  flex: 2,
+                                  child: OutlinedButton.icon(
+                                    onPressed: () =>
+                                        _confirmArchiveFromPayment(booking),
+                                    icon: const Icon(
+                                      Icons.archive_outlined,
+                                      size: 14,
+                                    ),
+                                    label: const Text(
+                                      'Archive',
+                                      style: TextStyle(
+                                        fontSize: 11,
+                                        fontWeight: FontWeight.w700,
+                                      ),
+                                      overflow: TextOverflow.ellipsis,
+                                    ),
+                                    style: OutlinedButton.styleFrom(
+                                      foregroundColor: AppColors.muted,
+                                      visualDensity: VisualDensity.compact,
+                                      padding: const EdgeInsets.symmetric(
+                                        horizontal: 6,
+                                        vertical: 0,
+                                      ),
+                                      minimumSize: const Size(0, 32),
+                                    ),
+                                  ),
+                                ),
+                              ],
+                            ),
                           ],
                         ),
                       ),
@@ -769,12 +1602,18 @@ class _ModuleScreenState extends State<ModuleScreen> {
               labelText: 'Filter employee type (Painter, Detailer, etc.)',
               prefixIcon: Icon(Icons.filter_list_outlined),
             ),
-            items: [
-              'All roles',
-              ...data.employees.map((employee) => employee.role).toSet(),
-            ]
-                .map((role) => DropdownMenuItem(value: role, child: Text(role)))
-                .toList(),
+            items:
+                [
+                      'All roles',
+                      ...data.employees
+                          .map((employee) => employee.role)
+                          .toSet(),
+                    ]
+                    .map(
+                      (role) =>
+                          DropdownMenuItem(value: role, child: Text(role)),
+                    )
+                    .toList(),
             onChanged: (value) =>
                 setState(() => _employeeRoleFilter = value ?? 'All roles'),
           ),
@@ -789,11 +1628,17 @@ class _ModuleScreenState extends State<ModuleScreen> {
                   itemBuilder: (context, index) {
                     final emp = employees[index];
                     final activeJobs = data.getEmployeeActiveServices(emp.name);
-                    final completedJobs = data.getEmployeeCompletedServices(emp.name);
-                    final totalEarnings = data.getEmployeeTotalCommission(emp.name);
+                    final completedJobs = data.getEmployeeCompletedServices(
+                      emp.name,
+                    );
+                    final totalEarnings = data.getEmployeeTotalCommission(
+                      emp.name,
+                    );
                     final unpaid = data.getEmployeeUnpaidCommission(emp.name);
                     final paid = data.getEmployeePaidCommission(emp.name);
-                    final historyCount = data.getEmployeePayoutHistory(emp.name).length;
+                    final historyCount = data
+                        .getEmployeePayoutHistory(emp.name)
+                        .length;
 
                     return Card(
                       elevation: 0,
@@ -805,51 +1650,82 @@ class _ModuleScreenState extends State<ModuleScreen> {
                         shape: const Border(),
                         leading: CircleAvatar(
                           backgroundColor: AppColors.burgundyLight,
-                          child: const Icon(Icons.person, color: AppColors.burgundy),
+                          child: const Icon(
+                            Icons.person,
+                            color: AppColors.burgundy,
+                          ),
                         ),
                         title: Row(
                           children: [
                             Expanded(
                               child: Text(
                                 emp.name,
-                                style: const TextStyle(fontWeight: FontWeight.w800, color: AppColors.ink),
+                                style: const TextStyle(
+                                  fontWeight: FontWeight.w800,
+                                  color: AppColors.ink,
+                                ),
                                 overflow: TextOverflow.ellipsis,
                               ),
                             ),
                             if (unpaid > 0)
                               Container(
-                                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 8,
+                                  vertical: 4,
+                                ),
                                 decoration: BoxDecoration(
-                                  color: AppColors.burgundy.withValues(alpha: 0.1),
+                                  color: AppColors.burgundy.withValues(
+                                    alpha: 0.1,
+                                  ),
                                   borderRadius: BorderRadius.circular(12),
                                 ),
                                 child: Text(
-                                  'Unpaid: ₱${unpaid.toStringAsFixed(0)}',
-                                  style: const TextStyle(fontSize: 10, fontWeight: FontWeight.w800, color: AppColors.burgundy),
+                                  'Unpaid: ₱${unpaid.toCurrency()}',
+                                  style: const TextStyle(
+                                    fontSize: 10,
+                                    fontWeight: FontWeight.w800,
+                                    color: AppColors.burgundy,
+                                  ),
                                 ),
                               )
                             else if (totalEarnings > 0)
                               Container(
-                                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 8,
+                                  vertical: 4,
+                                ),
                                 decoration: BoxDecoration(
-                                  color: AppColors.success.withValues(alpha: 0.1),
+                                  color: AppColors.success.withValues(
+                                    alpha: 0.1,
+                                  ),
                                   borderRadius: BorderRadius.circular(12),
                                 ),
                                 child: const Text(
                                   'All Paid Up',
-                                  style: TextStyle(fontSize: 10, fontWeight: FontWeight.w800, color: AppColors.success),
+                                  style: TextStyle(
+                                    fontSize: 10,
+                                    fontWeight: FontWeight.w800,
+                                    color: AppColors.success,
+                                  ),
                                 ),
                               )
                             else
                               Container(
-                                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 8,
+                                  vertical: 4,
+                                ),
                                 decoration: BoxDecoration(
                                   color: Colors.grey.withValues(alpha: 0.1),
                                   borderRadius: BorderRadius.circular(12),
                                 ),
                                 child: const Text(
                                   'No Jobs Yet',
-                                  style: TextStyle(fontSize: 10, fontWeight: FontWeight.w800, color: Colors.grey),
+                                  style: TextStyle(
+                                    fontSize: 10,
+                                    fontWeight: FontWeight.w800,
+                                    color: Colors.grey,
+                                  ),
                                 ),
                               ),
                           ],
@@ -857,29 +1733,65 @@ class _ModuleScreenState extends State<ModuleScreen> {
                         subtitle: Column(
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
-                            Text('${emp.role} • ${emp.phone}', style: const TextStyle(color: AppColors.muted, fontSize: 13)),
+                            Text(
+                              '${emp.role} • ${emp.phone}',
+                              style: const TextStyle(
+                                color: AppColors.muted,
+                                fontSize: 13,
+                              ),
+                            ),
                             const SizedBox(height: 8),
                             SingleChildScrollView(
                               scrollDirection: Axis.horizontal,
                               child: Row(
                                 children: [
-                                  _metricBox('Earnings', '₱${totalEarnings.toStringAsFixed(0)}', AppColors.ink),
+                                  _metricBox(
+                                    'Earnings',
+                                    '₱${totalEarnings.toCurrency()}',
+                                    AppColors.ink,
+                                  ),
                                   const SizedBox(width: 8),
-                                  _metricBox('Unpaid', '₱${unpaid.toStringAsFixed(0)}', AppColors.burgundy),
+                                  _metricBox(
+                                    'Unpaid',
+                                    '₱${unpaid.toCurrency()}',
+                                    AppColors.burgundy,
+                                  ),
                                   const SizedBox(width: 8),
-                                  _metricBox('CA Bal', '₱${emp.cashAdvanceBalance.toStringAsFixed(0)}', AppColors.warning),
+                                  _metricBox(
+                                    'CA Bal',
+                                    '₱${emp.cashAdvanceBalance.toCurrency()}',
+                                    AppColors.warning,
+                                  ),
                                   const SizedBox(width: 8),
-                                  _metricBox('Paid', '₱${paid.toStringAsFixed(0)}', AppColors.success),
+                                  _metricBox(
+                                    'Paid',
+                                    '₱${paid.toCurrency()}',
+                                    AppColors.success,
+                                  ),
                                   const SizedBox(width: 8),
-                                  _metricBox('Active', '${activeJobs.length}', AppColors.ink),
+                                  _metricBox(
+                                    'Active',
+                                    '${activeJobs.length}',
+                                    AppColors.ink,
+                                  ),
                                   const SizedBox(width: 8),
                                   OutlinedButton.icon(
-                                    onPressed: () => _openAddCashAdvanceDialog(emp),
-                                    icon: const Icon(Icons.currency_exchange, size: 14),
-                                    label: const Text('Give Advance', style: TextStyle(fontSize: 12)),
+                                    onPressed: () =>
+                                        _openAddCashAdvanceDialog(emp),
+                                    icon: const Icon(
+                                      Icons.currency_exchange,
+                                      size: 14,
+                                    ),
+                                    label: const Text(
+                                      'Give Advance',
+                                      style: TextStyle(fontSize: 12),
+                                    ),
                                     style: OutlinedButton.styleFrom(
                                       foregroundColor: AppColors.ink,
-                                      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 0),
+                                      padding: const EdgeInsets.symmetric(
+                                        horizontal: 12,
+                                        vertical: 0,
+                                      ),
                                       minimumSize: const Size(0, 36),
                                     ),
                                   ),
@@ -888,30 +1800,51 @@ class _ModuleScreenState extends State<ModuleScreen> {
                                     onPressed: () => _openRecordPayoutDialog(
                                       emp,
                                       unpaid,
-                                      [...completedJobs, ...activeJobs],
+                                      data.getAllUnpaidEmployeeServices(emp.name),
                                     ),
-                                    icon: const Icon(Icons.payments_outlined, size: 14),
-                                    label: const Text('Record Payment', style: TextStyle(fontSize: 12)),
+                                    icon: const Icon(
+                                      Icons.payments_outlined,
+                                      size: 14,
+                                    ),
+                                    label: const Text(
+                                      'Record Payment',
+                                      style: TextStyle(fontSize: 12),
+                                    ),
                                     style: ElevatedButton.styleFrom(
                                       backgroundColor: AppColors.burgundy,
                                       foregroundColor: Colors.white,
                                       elevation: 0,
-                                      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 0),
+                                      padding: const EdgeInsets.symmetric(
+                                        horizontal: 12,
+                                        vertical: 0,
+                                      ),
                                       minimumSize: const Size(0, 36),
                                     ),
                                   ),
                                   const SizedBox(width: 8),
                                   OutlinedButton.icon(
-                                    onPressed: () => _openEmployeePaymentHistoryDialog(emp),
-                                    icon: const Icon(Icons.receipt_long, size: 14),
+                                    onPressed: () =>
+                                        _openEmployeePaymentHistoryDialog(emp),
+                                    icon: const Icon(
+                                      Icons.receipt_long,
+                                      size: 14,
+                                    ),
                                     label: Text(
                                       'View Records ($historyCount)',
-                                      style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w700),
+                                      style: const TextStyle(
+                                        fontSize: 12,
+                                        fontWeight: FontWeight.w700,
+                                      ),
                                     ),
                                     style: OutlinedButton.styleFrom(
                                       foregroundColor: AppColors.burgundy,
-                                      side: const BorderSide(color: AppColors.burgundy),
-                                      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 0),
+                                      side: const BorderSide(
+                                        color: AppColors.burgundy,
+                                      ),
+                                      padding: const EdgeInsets.symmetric(
+                                        horizontal: 12,
+                                        vertical: 0,
+                                      ),
                                       minimumSize: const Size(0, 36),
                                     ),
                                   ),
@@ -925,42 +1858,82 @@ class _ModuleScreenState extends State<ModuleScreen> {
                           if (activeJobs.isEmpty && completedJobs.isEmpty)
                             const Padding(
                               padding: EdgeInsets.all(16),
-                              child: Text('No jobs assigned yet', style: TextStyle(color: AppColors.muted, fontSize: 13)),
+                              child: Text(
+                                'No jobs assigned yet',
+                                style: TextStyle(
+                                  color: AppColors.muted,
+                                  fontSize: 13,
+                                ),
+                              ),
                             )
                           else ...[
                             if (activeJobs.isNotEmpty) ...[
                               const Padding(
                                 padding: EdgeInsets.fromLTRB(16, 12, 16, 4),
-                                child: Text('Active Jobs (Tap status to edit/pay)', style: TextStyle(fontWeight: FontWeight.w700, fontSize: 13, color: AppColors.ink)),
+                                child: Text(
+                                  'Active Jobs (Tap status to edit/pay)',
+                                  style: TextStyle(
+                                    fontWeight: FontWeight.w700,
+                                    fontSize: 13,
+                                    color: AppColors.ink,
+                                  ),
+                                ),
                               ),
-                              ...activeJobs.map((job) => _buildJobItem(job.booking, job.service)),
+                              ...activeJobs.map(
+                                (job) =>
+                                    _buildJobItem(job.booking, job.service),
+                              ),
                             ],
                             if (completedJobs.isNotEmpty) ...[
                               const Padding(
                                 padding: EdgeInsets.fromLTRB(16, 12, 16, 4),
-                                child: Text('Completed Jobs (Tap status to edit/pay)', style: TextStyle(fontWeight: FontWeight.w700, fontSize: 13, color: AppColors.ink)),
+                                child: Text(
+                                  'Completed Jobs (Tap status to edit/pay)',
+                                  style: TextStyle(
+                                    fontWeight: FontWeight.w700,
+                                    fontSize: 13,
+                                    color: AppColors.ink,
+                                  ),
+                                ),
                               ),
-                              ...completedJobs.map((job) => _buildJobItem(job.booking, job.service)),
+                              ...completedJobs.map(
+                                (job) =>
+                                    _buildJobItem(job.booking, job.service),
+                              ),
                             ],
                           ],
                           const Divider(height: 16),
                           _buildPayoutHistorySection(data, emp),
                           Padding(
-                            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 16,
+                              vertical: 8,
+                            ),
                             child: Row(
                               mainAxisAlignment: MainAxisAlignment.end,
                               children: [
                                 TextButton.icon(
                                   onPressed: () => _editEmployee(emp),
-                                  icon: const Icon(Icons.edit_outlined, size: 16),
+                                  icon: const Icon(
+                                    Icons.edit_outlined,
+                                    size: 16,
+                                  ),
                                   label: const Text('Edit Employee'),
-                                  style: TextButton.styleFrom(foregroundColor: AppColors.ink),
+                                  style: TextButton.styleFrom(
+                                    foregroundColor: AppColors.ink,
+                                  ),
                                 ),
                                 TextButton.icon(
-                                  onPressed: () => _confirmDeleteEmployee(data, emp),
-                                  icon: const Icon(Icons.delete_outline, size: 16),
+                                  onPressed: () =>
+                                      _confirmDeleteEmployee(data, emp),
+                                  icon: const Icon(
+                                    Icons.delete_outline,
+                                    size: 16,
+                                  ),
                                   label: const Text('Delete'),
-                                  style: TextButton.styleFrom(foregroundColor: Colors.redAccent),
+                                  style: TextButton.styleFrom(
+                                    foregroundColor: Colors.redAccent,
+                                  ),
                                 ),
                               ],
                             ),
@@ -991,15 +1964,24 @@ class _ModuleScreenState extends State<ModuleScreen> {
         builder: (ctx, setModalState) {
           return AlertDialog(
             backgroundColor: Colors.white,
-            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+            shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(16),
+            ),
             title: Row(
               children: [
-                const Icon(Icons.currency_exchange, color: AppColors.burgundy, size: 22),
+                const Icon(
+                  Icons.currency_exchange,
+                  color: AppColors.burgundy,
+                  size: 22,
+                ),
                 const SizedBox(width: 8),
                 Expanded(
                   child: Text(
                     'Advance Payment: ${emp.name}',
-                    style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 17),
+                    style: const TextStyle(
+                      fontWeight: FontWeight.w800,
+                      fontSize: 17,
+                    ),
                   ),
                 ),
               ],
@@ -1013,14 +1995,19 @@ class _ModuleScreenState extends State<ModuleScreen> {
                   children: [
                     Text(
                       'Record an advance payment requested by ${emp.name}, even before work is finished.',
-                      style: const TextStyle(fontSize: 12, color: AppColors.muted),
+                      style: const TextStyle(
+                        fontSize: 12,
+                        color: AppColors.muted,
+                      ),
                     ),
                     const SizedBox(height: 14),
 
                     // Amount Given
                     TextFormField(
                       controller: amtController,
-                      keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                      keyboardType: const TextInputType.numberWithOptions(
+                        decimal: true,
+                      ),
                       decoration: const InputDecoration(
                         labelText: 'Advance Amount Given (₱) *',
                         hintText: 'e.g. 500',
@@ -1031,7 +2018,14 @@ class _ModuleScreenState extends State<ModuleScreen> {
                     const SizedBox(height: 14),
 
                     // Secure Payment Date Picker
-                    const Text('Payment Date (Secured)', style: TextStyle(fontWeight: FontWeight.w700, fontSize: 13, color: AppColors.ink)),
+                    const Text(
+                      'Payment Date (Secured)',
+                      style: TextStyle(
+                        fontWeight: FontWeight.w700,
+                        fontSize: 13,
+                        color: AppColors.ink,
+                      ),
+                    ),
                     const SizedBox(height: 6),
                     InkWell(
                       onTap: () async {
@@ -1039,10 +2033,14 @@ class _ModuleScreenState extends State<ModuleScreen> {
                           context: context,
                           initialDate: advanceDate,
                           firstDate: DateTime(2020),
-                          lastDate: DateTime.now().add(const Duration(days: 365)),
+                          lastDate: DateTime.now().add(
+                            const Duration(days: 365),
+                          ),
                           builder: (context, child) => Theme(
                             data: Theme.of(context).copyWith(
-                              colorScheme: const ColorScheme.light(primary: AppColors.burgundy),
+                              colorScheme: const ColorScheme.light(
+                                primary: AppColors.burgundy,
+                              ),
                             ),
                             child: child!,
                           ),
@@ -1061,7 +2059,10 @@ class _ModuleScreenState extends State<ModuleScreen> {
                       },
                       borderRadius: BorderRadius.circular(8),
                       child: Container(
-                        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 12),
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 12,
+                          vertical: 12,
+                        ),
                         decoration: BoxDecoration(
                           border: Border.all(color: AppColors.border),
                           borderRadius: BorderRadius.circular(8),
@@ -1072,15 +2073,29 @@ class _ModuleScreenState extends State<ModuleScreen> {
                           children: [
                             Row(
                               children: [
-                                const Icon(Icons.calendar_month, size: 18, color: AppColors.burgundy),
+                                const Icon(
+                                  Icons.calendar_month,
+                                  size: 18,
+                                  color: AppColors.burgundy,
+                                ),
                                 const SizedBox(width: 8),
                                 Text(
                                   _formatDate(advanceDate),
-                                  style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 13),
+                                  style: const TextStyle(
+                                    fontWeight: FontWeight.w700,
+                                    fontSize: 13,
+                                  ),
                                 ),
                               ],
                             ),
-                            const Text('Change Date', style: TextStyle(color: AppColors.burgundy, fontSize: 12, fontWeight: FontWeight.w600)),
+                            const Text(
+                              'Change Date',
+                              style: TextStyle(
+                                color: AppColors.burgundy,
+                                fontSize: 12,
+                                fontWeight: FontWeight.w600,
+                              ),
+                            ),
                           ],
                         ),
                       ),
@@ -1089,40 +2104,79 @@ class _ModuleScreenState extends State<ModuleScreen> {
 
                     // Ongoing / Active Job Association
                     if (activeJobs.isNotEmpty) ...[
-                      const Text('Link to Ongoing Job (Optional)', style: TextStyle(fontWeight: FontWeight.w700, fontSize: 13, color: AppColors.ink)),
+                      const Text(
+                        'Link to Ongoing Job (Optional)',
+                        style: TextStyle(
+                          fontWeight: FontWeight.w700,
+                          fontSize: 13,
+                          color: AppColors.ink,
+                        ),
+                      ),
                       const SizedBox(height: 6),
                       DropdownButtonFormField<String?>(
                         initialValue: selectedJob,
                         isExpanded: true,
-                        decoration: const InputDecoration(border: OutlineInputBorder(), contentPadding: EdgeInsets.symmetric(horizontal: 12, vertical: 10)),
+                        decoration: const InputDecoration(
+                          border: OutlineInputBorder(),
+                          contentPadding: EdgeInsets.symmetric(
+                            horizontal: 12,
+                            vertical: 10,
+                          ),
+                        ),
                         items: [
-                          const DropdownMenuItem(value: null, child: Text('General Advance (Not linked to single job)')),
-                          ...activeJobs.map((j) => DropdownMenuItem(
-                            value: '${j.service.name} (${j.booking.customerName})',
+                          const DropdownMenuItem(
+                            value: null,
                             child: Text(
-                              '${j.service.name} - ${j.booking.customerName}',
-                              overflow: TextOverflow.ellipsis,
-                              style: const TextStyle(fontSize: 13),
+                              'General Advance (Not linked to single job)',
                             ),
-                          )),
+                          ),
+                          ...activeJobs.map(
+                            (j) => DropdownMenuItem(
+                              value:
+                                  '${j.service.name} (${j.booking.customerName})',
+                              child: Text(
+                                '${j.service.name} - ${j.booking.customerName}',
+                                overflow: TextOverflow.ellipsis,
+                                style: const TextStyle(fontSize: 13),
+                              ),
+                            ),
+                          ),
                         ],
-                        onChanged: (val) => setModalState(() => selectedJob = val),
+                        onChanged: (val) =>
+                            setModalState(() => selectedJob = val),
                       ),
                       const SizedBox(height: 14),
                     ],
 
                     // Payment Method
-                    const Text('Payment Method', style: TextStyle(fontWeight: FontWeight.w700, fontSize: 13, color: AppColors.ink)),
+                    const Text(
+                      'Payment Method',
+                      style: TextStyle(
+                        fontWeight: FontWeight.w700,
+                        fontSize: 13,
+                        color: AppColors.ink,
+                      ),
+                    ),
                     const SizedBox(height: 6),
                     DropdownButtonFormField<String>(
                       initialValue: selectedMethod,
                       isExpanded: true,
-                      decoration: const InputDecoration(border: OutlineInputBorder(), contentPadding: EdgeInsets.symmetric(horizontal: 12, vertical: 10)),
+                      decoration: const InputDecoration(
+                        border: OutlineInputBorder(),
+                        contentPadding: EdgeInsets.symmetric(
+                          horizontal: 12,
+                          vertical: 10,
+                        ),
+                      ),
                       items: ['Cash', 'GCash', 'Maya', 'Bank Transfer']
-                          .map((m) => DropdownMenuItem(value: m, child: Text(m)))
+                          .map(
+                            (m) => DropdownMenuItem(value: m, child: Text(m)),
+                          )
                           .toList(),
                       onChanged: (val) {
-                        if (val != null) setModalState(() => selectedMethod = val);
+                        if (val != null) {
+                          setModalState(() => selectedMethod = val);
+                        }
                       },
                     ),
                     const SizedBox(height: 14),
@@ -1133,7 +2187,10 @@ class _ModuleScreenState extends State<ModuleScreen> {
                       decoration: const InputDecoration(
                         labelText: 'Reference Number (Optional)',
                         border: OutlineInputBorder(),
-                        contentPadding: EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+                        contentPadding: EdgeInsets.symmetric(
+                          horizontal: 12,
+                          vertical: 10,
+                        ),
                       ),
                     ),
                     const SizedBox(height: 14),
@@ -1152,12 +2209,29 @@ class _ModuleScreenState extends State<ModuleScreen> {
               ),
             ),
             actions: [
-              TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Cancel', style: TextStyle(color: AppColors.muted))),
+              TextButton(
+                onPressed: () => Navigator.pop(ctx),
+                child: const Text(
+                  'Cancel',
+                  style: TextStyle(color: AppColors.muted),
+                ),
+              ),
               FilledButton(
                 onPressed: () {
-                  final amt = double.tryParse(amtController.text.trim().replaceAll(',', '')) ?? 0.0;
+                  final amt =
+                      double.tryParse(
+                        amtController.text.trim().replaceAll(',', ''),
+                      ) ??
+                      0.0;
                   if (amt <= 0) {
-                    ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Please enter a valid amount greater than 0'), backgroundColor: Colors.redAccent));
+                    ScaffoldMessenger.of(context).showSnackBar(
+                      const SnackBar(
+                        content: Text(
+                          'Please enter a valid amount greater than 0',
+                        ),
+                        backgroundColor: Colors.redAccent,
+                      ),
+                    );
                     return;
                   }
                   AppData.instance.addEmployeeCashAdvance(
@@ -1173,12 +2247,17 @@ class _ModuleScreenState extends State<ModuleScreen> {
                   setState(() {});
                   ScaffoldMessenger.of(context).showSnackBar(
                     SnackBar(
-                      content: Text('Advance of ₱${amt.toStringAsFixed(0)} recorded for ${emp.name} on ${_formatDateShort(advanceDate)}'),
+                      content: Text(
+                        'Advance of ₱${amt.toCurrency()} recorded for ${emp.name} on ${_formatDateShort(advanceDate)}',
+                      ),
                       backgroundColor: AppColors.success,
                     ),
                   );
                 },
-                style: FilledButton.styleFrom(backgroundColor: AppColors.burgundy, foregroundColor: Colors.white),
+                style: FilledButton.styleFrom(
+                  backgroundColor: AppColors.burgundy,
+                  foregroundColor: Colors.white,
+                ),
                 child: const Text('Record Advance'),
               ),
             ],
@@ -1195,7 +2274,9 @@ class _ModuleScreenState extends State<ModuleScreen> {
     List<({CustomerBooking booking, ServiceItem service})> allJobs,
   ) {
     final unpaidJobs = allJobs.where((j) => !j.service.commissionPaid).toList();
-    final selectedJobIds = unpaidJobs.map((j) => '${j.booking.id}_${j.service.id}').toSet();
+    final selectedJobIds = unpaidJobs
+        .map((j) => '${j.booking.id}_${j.service.id}')
+        .toSet();
 
     double calculateSelectedTotal() {
       double sum = 0;
@@ -1209,14 +2290,18 @@ class _ModuleScreenState extends State<ModuleScreen> {
 
     double currentSubtotal = calculateSelectedTotal();
     bool deductCA = emp.cashAdvanceBalance > 0;
-    double maxDeductibleCA = emp.cashAdvanceBalance > currentSubtotal ? currentSubtotal : emp.cashAdvanceBalance;
-    double initialPayout = deductCA ? currentSubtotal - maxDeductibleCA : currentSubtotal;
+    double maxDeductibleCA = emp.cashAdvanceBalance > currentSubtotal
+        ? currentSubtotal
+        : emp.cashAdvanceBalance;
+    double initialPayout = deductCA
+        ? currentSubtotal - maxDeductibleCA
+        : currentSubtotal;
 
     String selectedMethod = 'Cash';
     final refController = TextEditingController();
     final noteController = TextEditingController();
     final amountGivenController = TextEditingController(
-      text: initialPayout > 0 ? initialPayout.toStringAsFixed(0) : '0',
+      text: initialPayout > 0 ? initialPayout.toCurrency() : '0',
     );
     DateTime paymentDate = DateTime.now();
 
@@ -1225,18 +2310,34 @@ class _ModuleScreenState extends State<ModuleScreen> {
       builder: (ctx) => StatefulBuilder(
         builder: (ctx, setModalState) {
           final curJobsTotal = calculateSelectedTotal();
-          final curMaxDeductible = emp.cashAdvanceBalance > curJobsTotal ? curJobsTotal : emp.cashAdvanceBalance;
-          final suggestedPayout = deductCA ? curJobsTotal - curMaxDeductible : curJobsTotal;
+          final curMaxDeductible = emp.cashAdvanceBalance > curJobsTotal
+              ? curJobsTotal
+              : emp.cashAdvanceBalance;
+          final suggestedPayout = deductCA
+              ? curJobsTotal - curMaxDeductible
+              : curJobsTotal;
 
           return AlertDialog(
             backgroundColor: Colors.white,
-            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+            shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(16),
+            ),
             title: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                const Text('Record Payment', style: TextStyle(fontWeight: FontWeight.w800, fontSize: 18, color: AppColors.ink)),
+                const Text(
+                  'Record Payment',
+                  style: TextStyle(
+                    fontWeight: FontWeight.w800,
+                    fontSize: 18,
+                    color: AppColors.ink,
+                  ),
+                ),
                 const SizedBox(height: 4),
-                Text('Paying ${emp.name} (Unpaid Comm: ₱${unpaidTotal.toStringAsFixed(0)})', style: const TextStyle(fontSize: 13, color: AppColors.muted)),
+                Text(
+                  'Paying ${emp.name} (Unpaid Comm: ₱${unpaidTotal.toCurrency()})',
+                  style: const TextStyle(fontSize: 13, color: AppColors.muted),
+                ),
               ],
             ),
             content: SizedBox(
@@ -1249,20 +2350,33 @@ class _ModuleScreenState extends State<ModuleScreen> {
                     // Manual Amount Given input
                     TextFormField(
                       controller: amountGivenController,
-                      keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                      keyboardType: const TextInputType.numberWithOptions(
+                        decimal: true,
+                      ),
                       decoration: InputDecoration(
                         labelText: 'Amount Given / Paid (₱) *',
                         hintText: 'Manually put how much you gave',
                         prefixIcon: const Icon(Icons.payments, size: 20),
-                        suffixText: 'Suggested: ₱${suggestedPayout.toStringAsFixed(0)}',
-                        suffixStyle: const TextStyle(fontSize: 11, color: AppColors.muted),
+                        suffixText:
+                            'Suggested: ₱${suggestedPayout.toCurrency()}',
+                        suffixStyle: const TextStyle(
+                          fontSize: 11,
+                          color: AppColors.muted,
+                        ),
                         border: const OutlineInputBorder(),
                       ),
                     ),
                     const SizedBox(height: 14),
 
                     // Secure Payment Date
-                    const Text('Payment Date (Secured)', style: TextStyle(fontWeight: FontWeight.w700, fontSize: 13, color: AppColors.ink)),
+                    const Text(
+                      'Payment Date (Secured)',
+                      style: TextStyle(
+                        fontWeight: FontWeight.w700,
+                        fontSize: 13,
+                        color: AppColors.ink,
+                      ),
+                    ),
                     const SizedBox(height: 6),
                     InkWell(
                       onTap: () async {
@@ -1270,10 +2384,14 @@ class _ModuleScreenState extends State<ModuleScreen> {
                           context: context,
                           initialDate: paymentDate,
                           firstDate: DateTime(2020),
-                          lastDate: DateTime.now().add(const Duration(days: 365)),
+                          lastDate: DateTime.now().add(
+                            const Duration(days: 365),
+                          ),
                           builder: (context, child) => Theme(
                             data: Theme.of(context).copyWith(
-                              colorScheme: const ColorScheme.light(primary: AppColors.burgundy),
+                              colorScheme: const ColorScheme.light(
+                                primary: AppColors.burgundy,
+                              ),
                             ),
                             child: child!,
                           ),
@@ -1292,7 +2410,10 @@ class _ModuleScreenState extends State<ModuleScreen> {
                       },
                       borderRadius: BorderRadius.circular(8),
                       child: Container(
-                        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 12),
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 12,
+                          vertical: 12,
+                        ),
                         decoration: BoxDecoration(
                           border: Border.all(color: AppColors.border),
                           borderRadius: BorderRadius.circular(8),
@@ -1303,15 +2424,29 @@ class _ModuleScreenState extends State<ModuleScreen> {
                           children: [
                             Row(
                               children: [
-                                const Icon(Icons.calendar_month, size: 18, color: AppColors.burgundy),
+                                const Icon(
+                                  Icons.calendar_month,
+                                  size: 18,
+                                  color: AppColors.burgundy,
+                                ),
                                 const SizedBox(width: 8),
                                 Text(
                                   _formatDate(paymentDate),
-                                  style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 13),
+                                  style: const TextStyle(
+                                    fontWeight: FontWeight.w700,
+                                    fontSize: 13,
+                                  ),
                                 ),
                               ],
                             ),
-                            const Text('Change Date', style: TextStyle(color: AppColors.burgundy, fontSize: 12, fontWeight: FontWeight.w600)),
+                            const Text(
+                              'Change Date',
+                              style: TextStyle(
+                                color: AppColors.burgundy,
+                                fontSize: 12,
+                                fontWeight: FontWeight.w600,
+                              ),
+                            ),
                           ],
                         ),
                       ),
@@ -1325,28 +2460,48 @@ class _ModuleScreenState extends State<ModuleScreen> {
                         decoration: BoxDecoration(
                           color: AppColors.warning.withValues(alpha: 0.1),
                           borderRadius: BorderRadius.circular(8),
-                          border: Border.all(color: AppColors.warning.withValues(alpha: 0.3)),
+                          border: Border.all(
+                            color: AppColors.warning.withValues(alpha: 0.3),
+                          ),
                         ),
                         child: Column(
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
-                            Text('Outstanding CA: ₱${emp.cashAdvanceBalance.toStringAsFixed(0)}', style: const TextStyle(fontWeight: FontWeight.w700)),
+                            Text(
+                              'Outstanding CA: ₱${emp.cashAdvanceBalance.toCurrency()}',
+                              style: const TextStyle(
+                                fontWeight: FontWeight.w700,
+                              ),
+                            ),
                             CheckboxListTile(
                               value: deductCA,
                               onChanged: (val) {
                                 setModalState(() {
                                   deductCA = val ?? false;
-                                  final newSug = deductCA ? curJobsTotal - curMaxDeductible : curJobsTotal;
-                                  amountGivenController.text = newSug.toStringAsFixed(0);
+                                  final newSug = deductCA
+                                      ? curJobsTotal - curMaxDeductible
+                                      : curJobsTotal;
+                                  amountGivenController.text = newSug
+                                      .toCurrency();
                                 });
                               },
-                              title: const Text('Deduct CA from this payout', style: TextStyle(fontSize: 13)),
+                              title: const Text(
+                                'Deduct CA from this payout',
+                                style: TextStyle(fontSize: 13),
+                              ),
                               dense: true,
                               contentPadding: EdgeInsets.zero,
                               controlAffinity: ListTileControlAffinity.leading,
                             ),
                             if (deductCA)
-                              Text('Deducting: ₱${curMaxDeductible.toStringAsFixed(0)} from CA', style: const TextStyle(color: AppColors.burgundy, fontSize: 12, fontWeight: FontWeight.w600)),
+                              Text(
+                                'Deducting: ₱${curMaxDeductible.toCurrency()} from CA',
+                                style: const TextStyle(
+                                  color: AppColors.burgundy,
+                                  fontSize: 12,
+                                  fontWeight: FontWeight.w600,
+                                ),
+                              ),
                           ],
                         ),
                       ),
@@ -1354,17 +2509,34 @@ class _ModuleScreenState extends State<ModuleScreen> {
                     ],
 
                     // Payment Method
-                    const Text('Payment Method', style: TextStyle(fontWeight: FontWeight.w700, fontSize: 13, color: AppColors.ink)),
+                    const Text(
+                      'Payment Method',
+                      style: TextStyle(
+                        fontWeight: FontWeight.w700,
+                        fontSize: 13,
+                        color: AppColors.ink,
+                      ),
+                    ),
                     const SizedBox(height: 6),
                     DropdownButtonFormField<String>(
                       initialValue: selectedMethod,
                       isExpanded: true,
-                      decoration: const InputDecoration(border: OutlineInputBorder(), contentPadding: EdgeInsets.symmetric(horizontal: 12, vertical: 10)),
+                      decoration: const InputDecoration(
+                        border: OutlineInputBorder(),
+                        contentPadding: EdgeInsets.symmetric(
+                          horizontal: 12,
+                          vertical: 10,
+                        ),
+                      ),
                       items: ['Cash', 'GCash', 'Maya', 'Bank Transfer']
-                          .map((m) => DropdownMenuItem(value: m, child: Text(m)))
+                          .map(
+                            (m) => DropdownMenuItem(value: m, child: Text(m)),
+                          )
                           .toList(),
                       onChanged: (val) {
-                        if (val != null) setModalState(() => selectedMethod = val);
+                        if (val != null) {
+                          setModalState(() => selectedMethod = val);
+                        }
                       },
                     ),
                     const SizedBox(height: 12),
@@ -1374,7 +2546,10 @@ class _ModuleScreenState extends State<ModuleScreen> {
                       decoration: const InputDecoration(
                         labelText: 'Reference Number (Optional)',
                         border: OutlineInputBorder(),
-                        contentPadding: EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+                        contentPadding: EdgeInsets.symmetric(
+                          horizontal: 12,
+                          vertical: 10,
+                        ),
                       ),
                     ),
                     const SizedBox(height: 12),
@@ -1384,7 +2559,10 @@ class _ModuleScreenState extends State<ModuleScreen> {
                       decoration: const InputDecoration(
                         labelText: 'Note / Memo (Optional)',
                         border: OutlineInputBorder(),
-                        contentPadding: EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+                        contentPadding: EdgeInsets.symmetric(
+                          horizontal: 12,
+                          vertical: 10,
+                        ),
                       ),
                     ),
                     const SizedBox(height: 14),
@@ -1394,24 +2572,46 @@ class _ModuleScreenState extends State<ModuleScreen> {
                       Row(
                         mainAxisAlignment: MainAxisAlignment.spaceBetween,
                         children: [
-                          const Text('Select Jobs Covered:', style: TextStyle(fontWeight: FontWeight.w700, fontSize: 13, color: AppColors.ink)),
+                          const Text(
+                            'Select Jobs Covered:',
+                            style: TextStyle(
+                              fontWeight: FontWeight.w700,
+                              fontSize: 13,
+                              color: AppColors.ink,
+                            ),
+                          ),
                           TextButton(
                             onPressed: () {
                               setModalState(() {
-                                if (selectedJobIds.length == unpaidJobs.length) {
+                                if (selectedJobIds.length ==
+                                    unpaidJobs.length) {
                                   selectedJobIds.clear();
                                 } else {
-                                  selectedJobIds.addAll(unpaidJobs.map((j) => '${j.booking.id}_${j.service.id}'));
+                                  selectedJobIds.addAll(
+                                    unpaidJobs.map(
+                                      (j) => '${j.booking.id}_${j.service.id}',
+                                    ),
+                                  );
                                 }
                                 final newTotal = calculateSelectedTotal();
-                                final newDed = emp.cashAdvanceBalance > newTotal ? newTotal : emp.cashAdvanceBalance;
-                                final newSug = deductCA ? newTotal - newDed : newTotal;
-                                amountGivenController.text = newSug.toStringAsFixed(0);
+                                final newDed = emp.cashAdvanceBalance > newTotal
+                                    ? newTotal
+                                    : emp.cashAdvanceBalance;
+                                final newSug = deductCA
+                                    ? newTotal - newDed
+                                    : newTotal;
+                                amountGivenController.text = newSug
+                                    .toCurrency();
                               });
                             },
                             child: Text(
-                              selectedJobIds.length == unpaidJobs.length ? 'Deselect All' : 'Select All',
-                              style: const TextStyle(fontSize: 12, color: AppColors.burgundy),
+                              selectedJobIds.length == unpaidJobs.length
+                                  ? 'Deselect All'
+                                  : 'Select All',
+                              style: const TextStyle(
+                                fontSize: 12,
+                                color: AppColors.burgundy,
+                              ),
                             ),
                           ),
                         ],
@@ -1432,9 +2632,25 @@ class _ModuleScreenState extends State<ModuleScreen> {
                             return CheckboxListTile(
                               dense: true,
                               value: isChecked,
-                              title: Text(job.service.name, style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600)),
-                              subtitle: Text('${job.booking.customerName} • ${job.booking.vehicleDisplay}', style: const TextStyle(fontSize: 11)),
-                              secondary: Text('₱${job.service.employeeShare.toStringAsFixed(0)}', style: const TextStyle(fontSize: 13, color: AppColors.burgundy, fontWeight: FontWeight.w700)),
+                              title: Text(
+                                job.service.name,
+                                style: const TextStyle(
+                                  fontSize: 13,
+                                  fontWeight: FontWeight.w600,
+                                ),
+                              ),
+                              subtitle: Text(
+                                '${job.booking.customerName} • ${job.booking.vehicleDisplay}',
+                                style: const TextStyle(fontSize: 11),
+                              ),
+                              secondary: Text(
+                                '₱${job.service.employeeShare.toCurrency()}',
+                                style: const TextStyle(
+                                  fontSize: 13,
+                                  color: AppColors.burgundy,
+                                  fontWeight: FontWeight.w700,
+                                ),
+                              ),
                               onChanged: (val) {
                                 setModalState(() {
                                   if (val == true) {
@@ -1443,9 +2659,15 @@ class _ModuleScreenState extends State<ModuleScreen> {
                                     selectedJobIds.remove(key);
                                   }
                                   final newTotal = calculateSelectedTotal();
-                                  final newDed = emp.cashAdvanceBalance > newTotal ? newTotal : emp.cashAdvanceBalance;
-                                  final newSug = deductCA ? newTotal - newDed : newTotal;
-                                  amountGivenController.text = newSug.toStringAsFixed(0);
+                                  final newDed =
+                                      emp.cashAdvanceBalance > newTotal
+                                      ? newTotal
+                                      : emp.cashAdvanceBalance;
+                                  final newSug = deductCA
+                                      ? newTotal - newDed
+                                      : newTotal;
+                                  amountGivenController.text = newSug
+                                      .toCurrency();
                                 });
                               },
                             );
@@ -1460,25 +2682,50 @@ class _ModuleScreenState extends State<ModuleScreen> {
             actions: [
               TextButton(
                 onPressed: () => Navigator.pop(ctx),
-                child: const Text('Cancel', style: TextStyle(color: AppColors.muted)),
+                child: const Text(
+                  'Cancel',
+                  style: TextStyle(color: AppColors.muted),
+                ),
               ),
               FilledButton(
-                style: FilledButton.styleFrom(backgroundColor: AppColors.burgundy, foregroundColor: Colors.white),
+                style: FilledButton.styleFrom(
+                  backgroundColor: AppColors.burgundy,
+                  foregroundColor: Colors.white,
+                ),
                 onPressed: () {
-                  final manualAmt = double.tryParse(amountGivenController.text.trim().replaceAll(',', '')) ?? 0.0;
+                  final manualAmt =
+                      double.tryParse(
+                        amountGivenController.text.trim().replaceAll(',', ''),
+                      ) ??
+                      0.0;
                   if (manualAmt <= 0 && selectedJobIds.isEmpty) {
                     ScaffoldMessenger.of(context).showSnackBar(
-                      const SnackBar(content: Text('Please enter an amount or select jobs to pay'), backgroundColor: Colors.redAccent),
+                      const SnackBar(
+                        content: Text(
+                          'Please enter an amount or select jobs to pay',
+                        ),
+                        backgroundColor: Colors.redAccent,
+                      ),
                     );
                     return;
                   }
 
-                  final coveredJobs = unpaidJobs.where((j) => selectedJobIds.contains('${j.booking.id}_${j.service.id}')).toList();
-                  final items = coveredJobs.map((j) => (
-                    bookingId: j.booking.id,
-                    serviceId: j.service.id,
-                    serviceName: j.service.name,
-                  )).toList();
+                  final coveredJobs = unpaidJobs
+                      .where(
+                        (j) => selectedJobIds.contains(
+                          '${j.booking.id}_${j.service.id}',
+                        ),
+                      )
+                      .toList();
+                  final items = coveredJobs
+                      .map(
+                        (j) => (
+                          bookingId: j.booking.id,
+                          serviceId: j.service.id,
+                          serviceName: '${j.service.name} • ${j.booking.customerName} (${j.booking.vehicleDisplay})',
+                        ),
+                      )
+                      .toList();
 
                   AppData.instance.recordEmployeePayout(
                     employeeName: emp.name,
@@ -1489,7 +2736,9 @@ class _ModuleScreenState extends State<ModuleScreen> {
                     referenceNumber: refController.text.trim(),
                     notes: noteController.text.trim().isNotEmpty
                         ? noteController.text.trim()
-                        : (items.isNotEmpty ? 'Payout for ${items.length} job(s)' : 'Direct payment to employee'),
+                        : (items.isNotEmpty
+                              ? 'Payout for ${items.length} job(s)'
+                              : 'Direct payment to employee'),
                     paidItems: items,
                   );
 
@@ -1497,7 +2746,9 @@ class _ModuleScreenState extends State<ModuleScreen> {
                   setState(() {});
                   ScaffoldMessenger.of(context).showSnackBar(
                     SnackBar(
-                      content: Text('Payment of ₱${manualAmt.toStringAsFixed(0)} recorded for ${emp.name} on ${_formatDateShort(paymentDate)}'),
+                      content: Text(
+                        'Payment of ₱${manualAmt.toCurrency()} recorded for ${emp.name} on ${_formatDateShort(paymentDate)}',
+                      ),
                       backgroundColor: AppColors.success,
                     ),
                   );
@@ -1511,46 +2762,48 @@ class _ModuleScreenState extends State<ModuleScreen> {
     );
   }
 
-  // Dedicated dialog to view all payments and advances given to an employee
+  // Dedicated dialog to view all cash advances given to an employee
   void _openEmployeePaymentHistoryDialog(Employee emp) {
-    String filter = 'All';
-
     showDialog(
       context: context,
       builder: (ctx) => StatefulBuilder(
         builder: (ctx, setModalState) {
           final data = AppData.instance;
-          final allHistory = data.getEmployeePayoutHistory(emp.name);
-          final filtered = allHistory.where((p) {
-            if (filter == 'Advances') return p.isAdvance;
-            if (filter == 'Payouts') return !p.isAdvance;
-            return true;
-          }).toList();
+          // Only show non-archived cash advances
+          final advances = data
+              .getEmployeePayoutHistory(emp.name)
+              .where((p) => p.isAdvance && !p.isArchived)
+              .toList();
 
-          final totalEarnings = data.getEmployeeTotalCommission(emp.name);
-          final totalPaid = data.getEmployeePaidCommission(emp.name);
-          final totalAdvances = allHistory
-              .where((p) => p.isAdvance)
-              .fold<double>(0, (sum, p) => sum + p.amount);
+          final totalAdvances = advances.fold<double>(0, (sum, p) => sum + p.amount);
 
           return AlertDialog(
             backgroundColor: Colors.white,
-            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+            shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(16),
+            ),
             title: Row(
               children: [
-                const Icon(Icons.receipt_long, color: AppColors.burgundy, size: 22),
+                const Icon(
+                  Icons.currency_exchange,
+                  color: AppColors.burgundy,
+                  size: 22,
+                ),
                 const SizedBox(width: 8),
                 Expanded(
                   child: Text(
-                    'Payment & Advance Records: ${emp.name}',
-                    style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 17),
+                    'Cash Advance Records: ${emp.name}',
+                    style: const TextStyle(
+                      fontWeight: FontWeight.w800,
+                      fontSize: 17,
+                    ),
                   ),
                 ),
               ],
             ),
             content: SizedBox(
               width: 500,
-              height: 520,
+              height: 460,
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
@@ -1565,71 +2818,55 @@ class _ModuleScreenState extends State<ModuleScreen> {
                     child: Row(
                       mainAxisAlignment: MainAxisAlignment.spaceAround,
                       children: [
-                        _metricBox('Earned', '₱${totalEarnings.toStringAsFixed(0)}', AppColors.ink),
-                        _metricBox('Total Paid', '₱${totalPaid.toStringAsFixed(0)}', AppColors.success),
-                        _metricBox('Total CA', '₱${totalAdvances.toStringAsFixed(0)}', AppColors.warning),
-                        _metricBox('CA Bal', '₱${emp.cashAdvanceBalance.toStringAsFixed(0)}', const Color(0xffb45309)),
+                        _metricBox(
+                          'Total CA Given',
+                          '₱${totalAdvances.toCurrency()}',
+                          AppColors.warning,
+                        ),
+                        _metricBox(
+                          'CA Balance',
+                          '₱${emp.cashAdvanceBalance.toCurrency()}',
+                          const Color(0xffb45309),
+                        ),
+                        _metricBox(
+                          'Active Advances',
+                          '${advances.length}',
+                          AppColors.ink,
+                        ),
                       ],
                     ),
                   ),
                   const SizedBox(height: 12),
 
-                  // Filter Chips
-                  Row(
-                    children: [
-                      ChoiceChip(
-                        label: Text('All (${allHistory.length})'),
-                        selected: filter == 'All',
-                        selectedColor: AppColors.burgundyLight,
-                        onSelected: (val) {
-                          if (val) setModalState(() => filter = 'All');
-                        },
-                      ),
-                      const SizedBox(width: 6),
-                      ChoiceChip(
-                        label: Text('Advances (${allHistory.where((p) => p.isAdvance).length})'),
-                        selected: filter == 'Advances',
-                        selectedColor: AppColors.warning.withValues(alpha: 0.2),
-                        onSelected: (val) {
-                          if (val) setModalState(() => filter = 'Advances');
-                        },
-                      ),
-                      const SizedBox(width: 6),
-                      ChoiceChip(
-                        label: Text('Payouts (${allHistory.where((p) => !p.isAdvance).length})'),
-                        selected: filter == 'Payouts',
-                        selectedColor: AppColors.success.withValues(alpha: 0.2),
-                        onSelected: (val) {
-                          if (val) setModalState(() => filter = 'Payouts');
-                        },
-                      ),
-                    ],
-                  ),
-                  const SizedBox(height: 10),
-
                   // History List
                   Expanded(
-                    child: filtered.isEmpty
+                    child: advances.isEmpty
                         ? Center(
                             child: Column(
                               mainAxisSize: MainAxisSize.min,
                               children: [
-                                const Icon(Icons.history_toggle_off, size: 40, color: AppColors.muted),
+                                const Icon(
+                                  Icons.currency_exchange,
+                                  size: 40,
+                                  color: AppColors.muted,
+                                ),
                                 const SizedBox(height: 8),
-                                Text(
-                                  filter == 'All'
-                                      ? 'No payment or advance records yet.'
-                                      : 'No $filter records found.',
-                                  style: const TextStyle(color: AppColors.muted, fontSize: 13),
+                                const Text(
+                                  'No active cash advances.',
+                                  style: TextStyle(
+                                    color: AppColors.muted,
+                                    fontSize: 13,
+                                  ),
                                 ),
                               ],
                             ),
                           )
                         : ListView.separated(
-                            itemCount: filtered.length,
-                            separatorBuilder: (_, _) => const SizedBox(height: 6),
+                            itemCount: advances.length,
+                            separatorBuilder: (_, _) =>
+                                const SizedBox(height: 6),
                             itemBuilder: (context, i) {
-                              final p = filtered[i];
+                              final p = advances[i];
                               return _buildHistoryItem(data, p);
                             },
                           ),
@@ -1647,23 +2884,12 @@ class _ModuleScreenState extends State<ModuleScreen> {
                 label: const Text('+ Give Advance'),
                 style: TextButton.styleFrom(foregroundColor: AppColors.ink),
               ),
-              FilledButton.icon(
-                onPressed: () {
-                  Navigator.pop(ctx);
-                  final unpaid = data.getEmployeeUnpaidCommission(emp.name);
-                  final jobs = [
-                    ...data.getEmployeeCompletedServices(emp.name),
-                    ...data.getEmployeeActiveServices(emp.name),
-                  ];
-                  _openRecordPayoutDialog(emp, unpaid, jobs);
-                },
-                icon: const Icon(Icons.payments, size: 16),
-                label: const Text('+ Record Payment'),
-                style: FilledButton.styleFrom(backgroundColor: AppColors.burgundy),
-              ),
               TextButton(
                 onPressed: () => Navigator.pop(ctx),
-                child: const Text('Close', style: TextStyle(color: AppColors.muted)),
+                child: const Text(
+                  'Close',
+                  style: TextStyle(color: AppColors.muted),
+                ),
               ),
             ],
           );
@@ -1673,10 +2899,14 @@ class _ModuleScreenState extends State<ModuleScreen> {
   }
 
   // Dialog to edit individual job commission and pay status
-  void _openEditJobPayStatusDialog(CustomerBooking booking, ServiceItem service) {
+  void _openEditJobPayStatusDialog(
+    CustomerBooking booking,
+    ServiceItem service,
+  ) {
+    final wasPaid = service.commissionPaid;
     bool isPaid = service.commissionPaid;
     final shareController = TextEditingController(
-      text: service.employeeShare.toStringAsFixed(0),
+      text: service.employeeShare.toCurrency(),
     );
 
     showDialog(
@@ -1685,7 +2915,9 @@ class _ModuleScreenState extends State<ModuleScreen> {
         builder: (ctx, setModalState) {
           return AlertDialog(
             backgroundColor: Colors.white,
-            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+            shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(16),
+            ),
             title: Row(
               children: [
                 Icon(
@@ -1710,16 +2942,26 @@ class _ModuleScreenState extends State<ModuleScreen> {
                 children: [
                   Text(
                     '${service.name} • ${booking.customerName}',
-                    style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 14, color: AppColors.ink),
+                    style: const TextStyle(
+                      fontWeight: FontWeight.w700,
+                      fontSize: 14,
+                      color: AppColors.ink,
+                    ),
                   ),
                   Text(
                     'Vehicle: ${booking.vehicleDisplay}',
-                    style: const TextStyle(fontSize: 12, color: AppColors.muted),
+                    style: const TextStyle(
+                      fontSize: 12,
+                      color: AppColors.muted,
+                    ),
                   ),
                   const SizedBox(height: 16),
 
                   // Pay Status Toggle
-                  const Text('Payment Status to Worker', style: TextStyle(fontWeight: FontWeight.w700, fontSize: 13)),
+                  const Text(
+                    'Payment Status to Worker',
+                    style: TextStyle(fontWeight: FontWeight.w700, fontSize: 13),
+                  ),
                   const SizedBox(height: 8),
                   Row(
                     children: [
@@ -1727,20 +2969,30 @@ class _ModuleScreenState extends State<ModuleScreen> {
                         child: OutlinedButton.icon(
                           onPressed: () => setModalState(() => isPaid = false),
                           icon: Icon(
-                            isPaid ? Icons.radio_button_unchecked : Icons.radio_button_checked,
-                            color: !isPaid ? AppColors.burgundy : AppColors.muted,
+                            isPaid
+                                ? Icons.radio_button_unchecked
+                                : Icons.radio_button_checked,
+                            color: !isPaid
+                                ? AppColors.burgundy
+                                : AppColors.muted,
                             size: 18,
                           ),
                           label: Text(
                             'Unpaid',
                             style: TextStyle(
-                              color: !isPaid ? AppColors.burgundy : AppColors.muted,
-                              fontWeight: !isPaid ? FontWeight.w800 : FontWeight.w500,
+                              color: !isPaid
+                                  ? AppColors.burgundy
+                                  : AppColors.muted,
+                              fontWeight: !isPaid
+                                  ? FontWeight.w800
+                                  : FontWeight.w500,
                             ),
                           ),
                           style: OutlinedButton.styleFrom(
                             side: BorderSide(
-                              color: !isPaid ? AppColors.burgundy : AppColors.border,
+                              color: !isPaid
+                                  ? AppColors.burgundy
+                                  : AppColors.border,
                               width: !isPaid ? 1.5 : 1,
                             ),
                           ),
@@ -1751,20 +3003,28 @@ class _ModuleScreenState extends State<ModuleScreen> {
                         child: OutlinedButton.icon(
                           onPressed: () => setModalState(() => isPaid = true),
                           icon: Icon(
-                            isPaid ? Icons.check_circle : Icons.radio_button_unchecked,
+                            isPaid
+                                ? Icons.check_circle
+                                : Icons.radio_button_unchecked,
                             color: isPaid ? AppColors.success : AppColors.muted,
                             size: 18,
                           ),
                           label: Text(
                             'Paid',
                             style: TextStyle(
-                              color: isPaid ? AppColors.success : AppColors.muted,
-                              fontWeight: isPaid ? FontWeight.w800 : FontWeight.w500,
+                              color: isPaid
+                                  ? AppColors.success
+                                  : AppColors.muted,
+                              fontWeight: isPaid
+                                  ? FontWeight.w800
+                                  : FontWeight.w500,
                             ),
                           ),
                           style: OutlinedButton.styleFrom(
                             side: BorderSide(
-                              color: isPaid ? AppColors.success : AppColors.border,
+                              color: isPaid
+                                  ? AppColors.success
+                                  : AppColors.border,
                               width: isPaid ? 1.5 : 1,
                             ),
                           ),
@@ -1777,7 +3037,9 @@ class _ModuleScreenState extends State<ModuleScreen> {
                   // Commission share input
                   TextFormField(
                     controller: shareController,
-                    keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                    keyboardType: const TextInputType.numberWithOptions(
+                      decimal: true,
+                    ),
                     decoration: const InputDecoration(
                       labelText: 'Worker Commission Share (₱) *',
                       border: OutlineInputBorder(),
@@ -1789,24 +3051,57 @@ class _ModuleScreenState extends State<ModuleScreen> {
             actions: [
               TextButton(
                 onPressed: () => Navigator.pop(ctx),
-                child: const Text('Cancel', style: TextStyle(color: AppColors.muted)),
+                child: const Text(
+                  'Cancel',
+                  style: TextStyle(color: AppColors.muted),
+                ),
               ),
               FilledButton(
-                style: FilledButton.styleFrom(backgroundColor: AppColors.burgundy, foregroundColor: Colors.white),
+                style: FilledButton.styleFrom(
+                  backgroundColor: AppColors.burgundy,
+                  foregroundColor: Colors.white,
+                ),
                 onPressed: () {
-                  final newShare = double.tryParse(shareController.text.trim().replaceAll(',', '')) ?? service.employeeShare;
-                  AppData.instance.updateServiceCommission(
-                    bookingId: booking.id,
-                    serviceId: service.id,
-                    employeeShare: newShare,
-                    isPaid: isPaid,
-                  );
+                  final newShare =
+                      double.tryParse(
+                        shareController.text.trim().replaceAll(',', ''),
+                      ) ??
+                      service.employeeShare;
+
+                  if (!wasPaid && isPaid) {
+                    AppData.instance.recordEmployeePayout(
+                      employeeName: service.assignedEmployee,
+                      amount: newShare,
+                      paymentMethod: 'Cash',
+                      paidItems: [
+                        (
+                          bookingId: booking.id,
+                          serviceId: service.id,
+                          serviceName: '${service.name} • ${booking.customerName} (${booking.vehicleDisplay})'
+                        )
+                      ],
+                    );
+                  } else {
+                    AppData.instance.updateServiceCommission(
+                      bookingId: booking.id,
+                      serviceId: service.id,
+                      employeeShare: newShare,
+                      isPaid: isPaid,
+                    );
+                    if (isPaid) {
+                      AppData.instance.autoArchiveForEmployeePaid(booking.id);
+                    }
+                  }
                   Navigator.pop(ctx);
                   setState(() {});
                   ScaffoldMessenger.of(context).showSnackBar(
                     SnackBar(
-                      content: Text('Updated "${service.name}" pay status to ${isPaid ? "PAID" : "UNPAID"} (₱${newShare.toStringAsFixed(0)})'),
-                      backgroundColor: isPaid ? AppColors.success : AppColors.burgundy,
+                      content: Text(
+                        'Updated "${service.name}" pay status to ${isPaid ? "PAID ✓" : "UNPAID"} (₱${newShare.toCurrency()})',
+                      ),
+                      backgroundColor: isPaid
+                          ? AppColors.success
+                          : AppColors.burgundy,
                     ),
                   );
                 },
@@ -1819,188 +3114,13 @@ class _ModuleScreenState extends State<ModuleScreen> {
     );
   }
 
-  // Dialog to edit an advance or payout record (amount given, secure dates, method, notes)
-  void _openEditPayoutDialog(EmployeePayout payout) {
-    final amtController = TextEditingController(text: payout.amount.toStringAsFixed(0));
-    final noteController = TextEditingController(text: payout.notes);
-    final refController = TextEditingController(text: payout.referenceNumber);
-    DateTime secureDate = payout.date;
-    String selectedMethod = payout.paymentMethod;
-
-    showDialog(
-      context: context,
-      builder: (ctx) => StatefulBuilder(
-        builder: (ctx, setModalState) {
-          return AlertDialog(
-            backgroundColor: Colors.white,
-            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
-            title: Row(
-              children: [
-                const Icon(Icons.edit_note, color: AppColors.burgundy, size: 24),
-                const SizedBox(width: 8),
-                Expanded(
-                  child: Text(
-                    'Edit ${payout.payoutType}',
-                    style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 17),
-                  ),
-                ),
-              ],
-            ),
-            content: SizedBox(
-              width: 380,
-              child: SingleChildScrollView(
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text('Employee: ${payout.employeeName}', style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 13, color: AppColors.ink)),
-                    const SizedBox(height: 14),
-
-                    // Amount Given (editable manually)
-                    TextFormField(
-                      controller: amtController,
-                      keyboardType: const TextInputType.numberWithOptions(decimal: true),
-                      decoration: const InputDecoration(
-                        labelText: 'Amount Given (₱) *',
-                        prefixIcon: Icon(Icons.attach_money, size: 20),
-                        border: OutlineInputBorder(),
-                      ),
-                    ),
-                    const SizedBox(height: 14),
-
-                    // Secure Payment Date
-                    const Text('Payment Date (Secured)', style: TextStyle(fontWeight: FontWeight.w700, fontSize: 13)),
-                    const SizedBox(height: 6),
-                    InkWell(
-                      onTap: () async {
-                        final picked = await showDatePicker(
-                          context: context,
-                          initialDate: secureDate,
-                          firstDate: DateTime(2020),
-                          lastDate: DateTime.now().add(const Duration(days: 365)),
-                          builder: (context, child) => Theme(
-                            data: Theme.of(context).copyWith(
-                              colorScheme: const ColorScheme.light(primary: AppColors.burgundy),
-                            ),
-                            child: child!,
-                          ),
-                        );
-                        if (picked != null) {
-                          setModalState(() {
-                            secureDate = DateTime(
-                              picked.year,
-                              picked.month,
-                              picked.day,
-                              secureDate.hour,
-                              secureDate.minute,
-                            );
-                          });
-                        }
-                      },
-                      borderRadius: BorderRadius.circular(8),
-                      child: Container(
-                        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 12),
-                        decoration: BoxDecoration(
-                          border: Border.all(color: AppColors.border),
-                          borderRadius: BorderRadius.circular(8),
-                          color: AppColors.paper,
-                        ),
-                        child: Row(
-                          mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                          children: [
-                            Row(
-                              children: [
-                                const Icon(Icons.calendar_month, size: 18, color: AppColors.burgundy),
-                                const SizedBox(width: 8),
-                                Text(
-                                  _formatDate(secureDate),
-                                  style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 13),
-                                ),
-                              ],
-                            ),
-                            const Text('Change Date', style: TextStyle(color: AppColors.burgundy, fontSize: 12, fontWeight: FontWeight.w600)),
-                          ],
-                        ),
-                      ),
-                    ),
-                    const SizedBox(height: 14),
-
-                    // Payment Method
-                    const Text('Payment Method', style: TextStyle(fontWeight: FontWeight.w700, fontSize: 13)),
-                    const SizedBox(height: 6),
-                    DropdownButtonFormField<String>(
-                      initialValue: selectedMethod,
-                      isExpanded: true,
-                      decoration: const InputDecoration(border: OutlineInputBorder(), contentPadding: EdgeInsets.symmetric(horizontal: 12, vertical: 10)),
-                      items: ['Cash', 'GCash', 'Maya', 'Bank Transfer']
-                          .map((m) => DropdownMenuItem(value: m, child: Text(m)))
-                          .toList(),
-                      onChanged: (val) {
-                        if (val != null) setModalState(() => selectedMethod = val);
-                      },
-                    ),
-                    const SizedBox(height: 14),
-
-                    // Reference Number
-                    TextField(
-                      controller: refController,
-                      decoration: const InputDecoration(
-                        labelText: 'Reference Number (Optional)',
-                        border: OutlineInputBorder(),
-                        contentPadding: EdgeInsets.symmetric(horizontal: 12, vertical: 10),
-                      ),
-                    ),
-                    const SizedBox(height: 14),
-
-                    // Notes
-                    TextFormField(
-                      controller: noteController,
-                      decoration: const InputDecoration(
-                        labelText: 'Note / Details',
-                        border: OutlineInputBorder(),
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-            ),
-            actions: [
-              TextButton(
-                onPressed: () => Navigator.pop(ctx),
-                child: const Text('Cancel', style: TextStyle(color: AppColors.muted)),
-              ),
-              FilledButton(
-                style: FilledButton.styleFrom(backgroundColor: AppColors.burgundy, foregroundColor: Colors.white),
-                onPressed: () {
-                  final newAmt = double.tryParse(amtController.text.trim().replaceAll(',', '')) ?? payout.amount;
-                  AppData.instance.updateEmployeePayout(
-                    payoutId: payout.id,
-                    newAmount: newAmt,
-                    newDate: secureDate,
-                    newPaymentMethod: selectedMethod,
-                    newReferenceNumber: refController.text.trim(),
-                    newNotes: noteController.text.trim(),
-                  );
-                  Navigator.pop(ctx);
-                  setState(() {});
-                  ScaffoldMessenger.of(context).showSnackBar(
-                    const SnackBar(
-                      content: Text('Payment record updated successfully!'),
-                      backgroundColor: AppColors.success,
-                    ),
-                  );
-                },
-                child: const Text('Save Changes'),
-              ),
-            ],
-          );
-        },
-      ),
-    );
-  }
 
   Widget _buildPayoutHistorySection(AppData data, Employee emp) {
-    final history = data.getEmployeePayoutHistory(emp.name);
+    // Show only active (non-archived) cash advances
+    final advances = data
+        .getEmployeePayoutHistory(emp.name)
+        .where((p) => p.isAdvance && !p.isArchived)
+        .toList();
     return Padding(
       padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
       child: Column(
@@ -2011,29 +3131,40 @@ class _ModuleScreenState extends State<ModuleScreen> {
             children: [
               const Row(
                 children: [
-                  Icon(Icons.history, size: 16, color: AppColors.ink),
+                  Icon(Icons.currency_exchange, size: 16, color: AppColors.ink),
                   SizedBox(width: 6),
                   Text(
-                    'Payment & Advance History',
-                    style: TextStyle(fontWeight: FontWeight.w700, fontSize: 13, color: AppColors.ink),
+                    'Cash Advance Records',
+                    style: TextStyle(
+                      fontWeight: FontWeight.w700,
+                      fontSize: 13,
+                      color: AppColors.ink,
+                    ),
                   ),
                 ],
               ),
               TextButton(
                 onPressed: () => _openEmployeePaymentHistoryDialog(emp),
                 style: TextButton.styleFrom(
-                  padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 8,
+                    vertical: 2,
+                  ),
                   minimumSize: Size.zero,
                 ),
                 child: Text(
-                  'Full View (${history.length})',
-                  style: const TextStyle(fontSize: 12, color: AppColors.burgundy, fontWeight: FontWeight.w700),
+                  'Full View (${advances.length})',
+                  style: const TextStyle(
+                    fontSize: 12,
+                    color: AppColors.burgundy,
+                    fontWeight: FontWeight.w700,
+                  ),
                 ),
               ),
             ],
           ),
           const SizedBox(height: 8),
-          if (history.isEmpty)
+          if (advances.isEmpty)
             Container(
               width: double.infinity,
               padding: const EdgeInsets.all(12),
@@ -2043,12 +3174,12 @@ class _ModuleScreenState extends State<ModuleScreen> {
                 border: Border.all(color: AppColors.border),
               ),
               child: const Text(
-                'No advance or payout records yet.',
+                'No active cash advances.',
                 style: TextStyle(fontSize: 12, color: AppColors.muted),
               ),
             )
           else
-            ...history.map((p) => _buildHistoryItem(data, p)),
+            ...advances.map((p) => _buildHistoryItem(data, p)),
         ],
       ),
     );
@@ -2069,17 +3200,15 @@ class _ModuleScreenState extends State<ModuleScreen> {
           Container(
             padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 3),
             decoration: BoxDecoration(
-              color: p.isAdvance
-                  ? AppColors.warning.withValues(alpha: 0.15)
-                  : AppColors.success.withValues(alpha: 0.15),
+              color: AppColors.warning.withValues(alpha: 0.15),
               borderRadius: BorderRadius.circular(4),
             ),
-            child: Text(
-              p.isAdvance ? 'Advance' : 'Payout',
+            child: const Text(
+              'Advance',
               style: TextStyle(
                 fontSize: 10,
                 fontWeight: FontWeight.w800,
-                color: p.isAdvance ? const Color(0xffb45309) : AppColors.success,
+                color: Color(0xffb45309),
               ),
             ),
           ),
@@ -2092,20 +3221,33 @@ class _ModuleScreenState extends State<ModuleScreen> {
                   mainAxisAlignment: MainAxisAlignment.spaceBetween,
                   children: [
                     Text(
-                      '₱${p.amount.toStringAsFixed(0)} • ${p.paymentMethod}',
-                      style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 13, color: AppColors.ink),
+                      '₱${p.amount.toCurrency()} • ${p.paymentMethod}',
+                      style: const TextStyle(
+                        fontWeight: FontWeight.w800,
+                        fontSize: 13,
+                        color: AppColors.ink,
+                      ),
                     ),
                     Text(
                       _formatDate(p.date),
-                      style: const TextStyle(fontSize: 11, color: AppColors.muted, fontWeight: FontWeight.w600),
+                      style: const TextStyle(
+                        fontSize: 11,
+                        color: AppColors.muted,
+                        fontWeight: FontWeight.w600,
+                      ),
                     ),
                   ],
                 ),
                 if (p.notes.isNotEmpty || p.paidServiceNames.isNotEmpty) ...[
                   const SizedBox(height: 2),
                   Text(
-                    p.notes.isNotEmpty ? p.notes : p.paidServiceNames.join(', '),
-                    style: const TextStyle(fontSize: 11, color: AppColors.muted),
+                    p.notes.isNotEmpty
+                        ? p.notes
+                        : p.paidServiceNames.join(', '),
+                    style: const TextStyle(
+                      fontSize: 11,
+                      color: AppColors.muted,
+                    ),
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
                   ),
@@ -2113,35 +3255,89 @@ class _ModuleScreenState extends State<ModuleScreen> {
               ],
             ),
           ),
+          // Archive button for cash advances
           IconButton(
-            icon: const Icon(Icons.edit_outlined, size: 16, color: AppColors.ink),
-            tooltip: 'Edit payment amount / date',
-            padding: const EdgeInsets.all(4),
-            constraints: const BoxConstraints(),
-            onPressed: () => _openEditPayoutDialog(p),
-          ),
-          const SizedBox(width: 4),
-          IconButton(
-            icon: const Icon(Icons.delete_outline, size: 16, color: Colors.redAccent),
-            tooltip: 'Delete payment record',
+            icon: const Icon(
+              Icons.archive_outlined,
+              size: 16,
+              color: Colors.blueGrey,
+            ),
+            tooltip: 'Archive this cash advance',
             padding: const EdgeInsets.all(4),
             constraints: const BoxConstraints(),
             onPressed: () {
               showDialog(
                 context: context,
                 builder: (ctx) => AlertDialog(
-                  title: const Text('Delete Payment Record'),
-                  content: Text('Are you sure you want to delete this ₱${p.amount.toStringAsFixed(0)} record? Any CA balance will be adjusted.'),
+                  title: const Text('Archive Cash Advance'),
+                  content: Text(
+                    'Are you sure you want to archive this ₱${p.amount.toCurrency()} cash advance? It will be moved to Archives → Employees Pays.',
+                  ),
                   actions: [
-                    TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Cancel')),
+                    TextButton(
+                      onPressed: () => Navigator.pop(ctx),
+                      child: const Text('Cancel'),
+                    ),
                     FilledButton(
-                      style: FilledButton.styleFrom(backgroundColor: Colors.redAccent),
+                      style: FilledButton.styleFrom(
+                        backgroundColor: Colors.blueGrey,
+                      ),
+                      onPressed: () {
+                        data.archiveEmployeePayout(p.id);
+                        Navigator.pop(ctx);
+                        setState(() {});
+                        ScaffoldMessenger.of(context).showSnackBar(
+                          SnackBar(
+                            content: Text(
+                              'Cash advance of ₱${p.amount.toCurrency()} archived.',
+                            ),
+                            backgroundColor: Colors.blueGrey,
+                          ),
+                        );
+                      },
+                      child: const Text('Archive'),
+                    ),
+                  ],
+                ),
+              );
+            },
+          ),
+          const SizedBox(width: 4),
+          IconButton(
+            icon: const Icon(
+              Icons.delete_outline,
+              size: 16,
+              color: Colors.redAccent,
+            ),
+            tooltip: 'Delete cash advance record',
+            padding: const EdgeInsets.all(4),
+            constraints: const BoxConstraints(),
+            onPressed: () {
+              showDialog(
+                context: context,
+                builder: (ctx) => AlertDialog(
+                  title: const Text('Delete Cash Advance'),
+                  content: Text(
+                    'Are you sure you want to delete this ₱${p.amount.toCurrency()} cash advance record? The CA balance will be adjusted.',
+                  ),
+                  actions: [
+                    TextButton(
+                      onPressed: () => Navigator.pop(ctx),
+                      child: const Text('Cancel'),
+                    ),
+                    FilledButton(
+                      style: FilledButton.styleFrom(
+                        backgroundColor: Colors.redAccent,
+                      ),
                       onPressed: () {
                         data.deleteEmployeePayout(p.id);
                         Navigator.pop(ctx);
                         setState(() {});
                         ScaffoldMessenger.of(context).showSnackBar(
-                          const SnackBar(content: Text('Payment record deleted'), backgroundColor: Colors.redAccent),
+                          const SnackBar(
+                            content: Text('Cash advance record deleted'),
+                            backgroundColor: Colors.redAccent,
+                          ),
                         );
                       },
                       child: const Text('Delete'),
@@ -2163,14 +3359,22 @@ class _ModuleScreenState extends State<ModuleScreen> {
         title: const Text('Delete Employee'),
         content: Text('Are you sure you want to remove ${emp.name}?'),
         actions: [
-          TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Cancel')),
+          TextButton(
+            onPressed: () => Navigator.pop(ctx),
+            child: const Text('Cancel'),
+          ),
           FilledButton(
             style: FilledButton.styleFrom(backgroundColor: Colors.redAccent),
             onPressed: () {
               data.removeEmployee(emp);
               Navigator.pop(ctx);
               setState(() {});
-              ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('${emp.name} removed'), backgroundColor: Colors.redAccent));
+              ScaffoldMessenger.of(context).showSnackBar(
+                SnackBar(
+                  content: Text('${emp.name} removed'),
+                  backgroundColor: Colors.redAccent,
+                ),
+              );
             },
             child: const Text('Delete'),
           ),
@@ -2196,26 +3400,52 @@ class _ModuleScreenState extends State<ModuleScreen> {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Text(booking.customerName, style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 13)),
-                  Text('${service.name} • ${booking.vehicleDisplay}', style: const TextStyle(color: AppColors.muted, fontSize: 12)),
+                  Text(
+                    booking.customerName,
+                    style: const TextStyle(
+                      fontWeight: FontWeight.w700,
+                      fontSize: 13,
+                    ),
+                  ),
+                  Text(
+                    '${service.name} • ${booking.vehicleDisplay}',
+                    style: const TextStyle(
+                      color: AppColors.muted,
+                      fontSize: 12,
+                    ),
+                  ),
                 ],
               ),
             ),
             Column(
               crossAxisAlignment: CrossAxisAlignment.end,
               children: [
-                Text('₱${service.employeeShare.toStringAsFixed(0)}', style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 13, color: AppColors.burgundy)),
+                Text(
+                  '₱${service.employeeShare.toCurrency()}',
+                  style: const TextStyle(
+                    fontWeight: FontWeight.w700,
+                    fontSize: 13,
+                    color: AppColors.burgundy,
+                  ),
+                ),
                 const SizedBox(height: 4),
                 InkWell(
                   onTap: () => _openEditJobPayStatusDialog(booking, service),
                   borderRadius: BorderRadius.circular(4),
                   child: Container(
-                    padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 8,
+                      vertical: 3,
+                    ),
                     decoration: BoxDecoration(
-                      color: service.commissionPaid ? AppColors.success.withValues(alpha: 0.12) : AppColors.burgundy.withValues(alpha: 0.12),
+                      color: service.commissionPaid
+                          ? AppColors.success.withValues(alpha: 0.12)
+                          : AppColors.burgundy.withValues(alpha: 0.12),
                       borderRadius: BorderRadius.circular(4),
                       border: Border.all(
-                        color: service.commissionPaid ? AppColors.success : AppColors.burgundy,
+                        color: service.commissionPaid
+                            ? AppColors.success
+                            : AppColors.burgundy,
                         width: 0.8,
                       ),
                     ),
@@ -2223,17 +3453,25 @@ class _ModuleScreenState extends State<ModuleScreen> {
                       mainAxisSize: MainAxisSize.min,
                       children: [
                         Icon(
-                          service.commissionPaid ? Icons.check_circle : Icons.pending_outlined,
+                          service.commissionPaid
+                              ? Icons.check_circle
+                              : Icons.pending_outlined,
                           size: 11,
-                          color: service.commissionPaid ? AppColors.success : AppColors.burgundy,
+                          color: service.commissionPaid
+                              ? AppColors.success
+                              : AppColors.burgundy,
                         ),
                         const SizedBox(width: 4),
                         Text(
-                          service.commissionPaid ? 'Paid (Edit)' : 'Unpaid (Pay)',
+                          service.commissionPaid
+                              ? 'Paid (Edit)'
+                              : 'Unpaid (Pay)',
                           style: TextStyle(
                             fontSize: 10,
                             fontWeight: FontWeight.w700,
-                            color: service.commissionPaid ? AppColors.success : AppColors.burgundy,
+                            color: service.commissionPaid
+                                ? AppColors.success
+                                : AppColors.burgundy,
                           ),
                         ),
                       ],
@@ -2258,9 +3496,23 @@ class _ModuleScreenState extends State<ModuleScreen> {
       ),
       child: Column(
         children: [
-          Text(label, style: const TextStyle(fontSize: 10, color: AppColors.muted, fontWeight: FontWeight.w600)),
+          Text(
+            label,
+            style: const TextStyle(
+              fontSize: 10,
+              color: AppColors.muted,
+              fontWeight: FontWeight.w600,
+            ),
+          ),
           const SizedBox(height: 2),
-          Text(value, style: TextStyle(fontSize: 13, color: valueColor, fontWeight: FontWeight.w800)),
+          Text(
+            value,
+            style: TextStyle(
+              fontSize: 13,
+              color: valueColor,
+              fontWeight: FontWeight.w800,
+            ),
+          ),
         ],
       ),
     );
@@ -2302,7 +3554,7 @@ class _ModuleScreenState extends State<ModuleScreen> {
             side: const BorderSide(color: AppColors.border),
           ),
           child: ListTile(
-            onTap: mat.receiptPath != null ? () => _viewPhoto(mat.receiptPath!) : null,
+            onTap: () => _viewMaterialDetail(mat),
             leading: mat.receiptPath != null
                 ? GestureDetector(
                     onTap: () => _viewPhoto(mat.receiptPath!),
@@ -2313,41 +3565,737 @@ class _ModuleScreenState extends State<ModuleScreen> {
                         width: 48,
                         height: 48,
                         fit: BoxFit.cover,
-                        errorBuilder: (context, error, stackTrace) => CircleAvatar(
-                          backgroundColor: AppColors.burgundyLight,
-                          child: const Icon(Icons.inventory_2, color: AppColors.burgundy),
-                        ),
+                        errorBuilder: (context, error, stackTrace) =>
+                            CircleAvatar(
+                              backgroundColor: AppColors.burgundyLight,
+                              child: const Icon(
+                                Icons.inventory_2,
+                                color: AppColors.burgundy,
+                              ),
+                            ),
                       ),
                     ),
                   )
                 : CircleAvatar(
                     backgroundColor: AppColors.burgundyLight,
-                    child: const Icon(Icons.inventory_2, color: AppColors.burgundy),
+                    child: const Icon(
+                      Icons.inventory_2,
+                      color: AppColors.burgundy,
+                    ),
                   ),
             title: Text(
               mat.name,
               style: const TextStyle(fontWeight: FontWeight.w700),
             ),
             subtitle: Text(
-              'Qty: ${mat.quantity} in stock • ₱${mat.price.toStringAsFixed(0)} ea\n'
+              'Items: ${mat.items.isNotEmpty ? mat.items.length : mat.quantity} • Overall: ₱${mat.totalExpense.toCurrency()}\n'
               '${mat.receiptPath != null ? '📷 Photo attached (tap to view)' : 'No photo'}',
             ),
             isThreeLine: true,
             trailing: PopupMenuButton<String>(
               onSelected: (action) {
-                if (action == 'delete') {
-                  data.removeMaterial(mat);
+                if (action == 'view') {
+                  _viewMaterialDetail(mat);
+                } else if (action == 'edit') {
+                  _editMaterial(mat);
+                } else if (action == 'delete') {
+                  _confirmDeleteMaterial(data, mat);
                 }
-                if (action == 'edit') _editMaterial(mat);
               },
               itemBuilder: (_) => const [
-                PopupMenuItem(value: 'edit', child: Text('Edit')),
-                PopupMenuItem(value: 'delete', child: Text('Delete')),
+                PopupMenuItem(
+                  value: 'view',
+                  child: Row(
+                    children: [
+                      Icon(
+                        Icons.visibility_outlined,
+                        size: 18,
+                        color: AppColors.ink,
+                      ),
+                      SizedBox(width: 8),
+                      Text('View'),
+                    ],
+                  ),
+                ),
+                PopupMenuItem(
+                  value: 'edit',
+                  child: Row(
+                    children: [
+                      Icon(Icons.edit_outlined, size: 18, color: AppColors.ink),
+                      SizedBox(width: 8),
+                      Text('Edit'),
+                    ],
+                  ),
+                ),
+                PopupMenuItem(
+                  value: 'delete',
+                  child: Row(
+                    children: [
+                      Icon(
+                        Icons.delete_outline,
+                        size: 18,
+                        color: Colors.redAccent,
+                      ),
+                      SizedBox(width: 8),
+                      Text('Delete', style: TextStyle(color: Colors.redAccent)),
+                    ],
+                  ),
+                ),
               ],
             ),
           ),
         );
       },
+    );
+  }
+
+  Widget _buildArchivesView(AppData data) {
+    final query = searchController.text.trim().toLowerCase();
+    final now = DateTime.now();
+
+    // Show commission payouts (always archived) + manually archived cash advances
+    final payoutItems = data.employeePayouts.where((payout) {
+      // Only show: commission payouts, OR advances that were manually archived
+      if (payout.isAdvance && !payout.isArchived) return false;
+
+      final matchesSearch = payout.employeeName.toLowerCase().contains(query) ||
+          payout.paidServiceNames.any((name) => name.toLowerCase().contains(query));
+
+      final dt = payout.date;
+      bool matchesDate = true;
+      if (_archiveDateRange != null) {
+        final start = _archiveDateRange!.start;
+        final end = _archiveDateRange!.end.add(const Duration(days: 1));
+        matchesDate = dt.isAfter(start) && dt.isBefore(end);
+      } else {
+        matchesDate = switch (_archiveDateFilter) {
+          'Today' =>
+            dt.year == now.year && dt.month == now.month && dt.day == now.day,
+          'This Week' =>
+            now.difference(dt).inDays <= 7 &&
+                dt.isBefore(now.add(const Duration(days: 1))),
+          'This Month' => dt.year == now.year && dt.month == now.month,
+          _ => true,
+        };
+      }
+      return matchesSearch && matchesDate;
+    }).toList();
+
+
+    final items = data.archivedBookings.where((booking) {
+      final matchesSearch =
+          booking.customerName.toLowerCase().contains(query) ||
+          booking.vehicleDisplay.toLowerCase().contains(query) ||
+          booking.plateNumber.toLowerCase().contains(query) ||
+          booking.services.any(
+            (service) => service.name.toLowerCase().contains(query),
+          );
+
+      final dt = booking.completedAt ?? booking.createdAt;
+      bool matchesDate = true;
+      if (_archiveDateRange != null) {
+        final start = _archiveDateRange!.start;
+        final end = _archiveDateRange!.end.add(const Duration(days: 1));
+        matchesDate = dt.isAfter(start) && dt.isBefore(end);
+      } else {
+        matchesDate = switch (_archiveDateFilter) {
+          'Today' =>
+            dt.year == now.year && dt.month == now.month && dt.day == now.day,
+          'This Week' =>
+            now.difference(dt).inDays <= 7 &&
+                dt.isBefore(now.add(const Duration(days: 1))),
+          'This Month' => dt.year == now.year && dt.month == now.month,
+          _ => true,
+        };
+      }
+
+      return matchesSearch && matchesDate;
+    }).toList();
+
+    return Column(
+      children: [
+        Padding(
+          padding: const EdgeInsets.fromLTRB(16, 12, 16, 8),
+          child: TextField(
+            controller: searchController,
+            decoration: InputDecoration(
+              hintText: 'Search archived customer, vehicle, service...',
+              prefixIcon: const Icon(Icons.search),
+              suffixIcon: searchController.text.isNotEmpty
+                  ? IconButton(
+                      icon: const Icon(Icons.clear),
+                      onPressed: () {
+                        searchController.clear();
+                        setState(() {});
+                      },
+                    )
+                  : null,
+            ),
+            onChanged: (_) => setState(() {}),
+          ),
+        ),
+        SizedBox(
+          width: double.infinity,
+          child: SingleChildScrollView(
+            scrollDirection: Axis.horizontal,
+            physics: const BouncingScrollPhysics(),
+            padding: const EdgeInsets.symmetric(horizontal: 16),
+            child: Row(
+              children: [
+                _buildArchiveCategoryFilterChip('Customer & Services'),
+                const SizedBox(width: 8),
+                _buildArchiveCategoryFilterChip('Payments'),
+                const SizedBox(width: 8),
+                _buildArchiveCategoryFilterChip('Employees Pays'),
+              ],
+            ),
+          ),
+        ),
+        const SizedBox(height: 8),
+        SizedBox(
+          width: double.infinity,
+          child: SingleChildScrollView(
+            scrollDirection: Axis.horizontal,
+            physics: const BouncingScrollPhysics(),
+            padding: const EdgeInsets.symmetric(horizontal: 16),
+            child: Row(
+              children: [
+                _buildArchiveDateFilterChip('All'),
+                const SizedBox(width: 8),
+                _buildArchiveDateFilterChip('Today'),
+                const SizedBox(width: 8),
+                _buildArchiveDateFilterChip('This Week'),
+                const SizedBox(width: 8),
+                _buildArchiveDateFilterChip('This Month'),
+                const SizedBox(width: 8),
+                if (_archiveDateRange != null)
+                  _buildArchiveDateFilterChip('Custom'),
+                IconButton(
+                  icon: const Icon(Icons.date_range, color: AppColors.burgundy),
+                  onPressed: () async {
+                    final range = await showDateRangePicker(
+                      context: context,
+                      firstDate: DateTime(2020),
+                      lastDate: DateTime(2030),
+                      initialDateRange: _archiveDateRange,
+                      builder: (context, child) {
+                        return Theme(
+                          data: Theme.of(context).copyWith(
+                            colorScheme: const ColorScheme.light(
+                              primary: AppColors.burgundy,
+                              onPrimary: Colors.white,
+                              onSurface: AppColors.ink,
+                            ),
+                          ),
+                          child: child!,
+                        );
+                      },
+                    );
+                    if (range != null) {
+                      setState(() {
+                        _archiveDateRange = range;
+                        _archiveDateFilter = 'Custom';
+                      });
+                    }
+                  },
+                ),
+              ],
+            ),
+          ),
+        ),
+        const SizedBox(height: 8),
+        Expanded(
+          child: (_archiveCategoryFilter == 'Employees Pays' ? payoutItems.isEmpty : items.isEmpty)
+              ? Center(
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      const Icon(
+                        Icons.archive_outlined,
+                        size: 48,
+                        color: AppColors.muted,
+                      ),
+                      const SizedBox(height: 8),
+                      Text(
+                        _archiveDateFilter == 'All'
+                            ? 'No archived records yet'
+                            : 'No archived records for $_archiveDateFilter',
+                        style: const TextStyle(color: AppColors.muted),
+                      ),
+                    ],
+                  ),
+                )
+              : ListView.separated(
+                  padding: const EdgeInsets.fromLTRB(16, 8, 16, 80),
+                  itemCount: _archiveCategoryFilter == 'Employees Pays' ? payoutItems.length : items.length,
+                  separatorBuilder: (_, index) => const SizedBox(height: 10),
+                  itemBuilder: (context, index) {
+                    if (_archiveCategoryFilter == 'Employees Pays') {
+                      final payout = payoutItems[index];
+                      final isArchivedAdvance = payout.isAdvance && payout.isArchived;
+                      return Card(
+                        elevation: 0,
+                        shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(12),
+                          side: const BorderSide(color: AppColors.border),
+                        ),
+                        child: Padding(
+                          padding: const EdgeInsets.all(14),
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Row(
+                                children: [
+                                  Expanded(
+                                    child: Column(
+                                      crossAxisAlignment: CrossAxisAlignment.start,
+                                      children: [
+                                        Text(
+                                          payout.employeeName,
+                                          style: const TextStyle(
+                                            fontWeight: FontWeight.w800,
+                                            fontSize: 16,
+                                            color: AppColors.ink,
+                                          ),
+                                        ),
+                                        Text(
+                                          '${isArchivedAdvance ? 'Archived Cash Advance' : 'Commission Payout'}: ${_formatDate(payout.date)}',
+                                          style: const TextStyle(
+                                            fontSize: 12,
+                                            color: AppColors.muted,
+                                          ),
+                                        ),
+                                      ],
+                                    ),
+                                  ),
+                                  Container(
+                                    padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                                    decoration: BoxDecoration(
+                                      color: isArchivedAdvance
+                                          ? AppColors.warning.withValues(alpha: 0.15)
+                                          : AppColors.success.withValues(alpha: 0.15),
+                                      borderRadius: BorderRadius.circular(6),
+                                    ),
+                                    child: Text(
+                                      isArchivedAdvance ? 'Cash Advance' : 'Payout',
+                                      style: TextStyle(
+                                        fontSize: 11,
+                                        fontWeight: FontWeight.w700,
+                                        color: isArchivedAdvance
+                                            ? const Color(0xffb45309)
+                                            : AppColors.success,
+                                      ),
+                                    ),
+                                  ),
+                                ],
+                              ),
+                              const Divider(height: 16),
+                              if (payout.notes.isNotEmpty)
+                                Padding(
+                                  padding: const EdgeInsets.only(bottom: 8),
+                                  child: Text(
+                                    payout.notes,
+                                    style: const TextStyle(fontSize: 12, color: AppColors.muted),
+                                  ),
+                                ),
+                              ...payout.paidServiceNames.map((name) => Padding(
+                                padding: const EdgeInsets.symmetric(vertical: 4),
+                                child: Row(
+                                  children: [
+                                    Icon(
+                                      isArchivedAdvance ? Icons.currency_exchange : Icons.check_circle,
+                                      size: 14,
+                                      color: isArchivedAdvance ? const Color(0xffb45309) : AppColors.success,
+                                    ),
+                                    const SizedBox(width: 8),
+                                    Expanded(
+                                      child: Text(
+                                        name,
+                                        style: const TextStyle(fontSize: 13, color: AppColors.ink),
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              )),
+                              const SizedBox(height: 10),
+                              Row(
+                                mainAxisAlignment: MainAxisAlignment.end,
+                                children: [
+                                  Text(
+                                    '${isArchivedAdvance ? 'Amount' : 'Paid'}: ₱${payout.amount.toCurrency()}',
+                                    style: TextStyle(
+                                      fontWeight: FontWeight.w800,
+                                      color: isArchivedAdvance ? const Color(0xffb45309) : AppColors.burgundy,
+                                      fontSize: 14,
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ],
+                          ),
+                        ),
+                      );
+                    }
+
+
+                    final booking = items[index];
+                    final dt = booking.completedAt ?? booking.createdAt;
+                    
+                    if (_archiveCategoryFilter == 'Payments') {
+                      return Card(
+                        elevation: 0,
+                        shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(12),
+                          side: const BorderSide(color: AppColors.border),
+                        ),
+                        child: Padding(
+                          padding: const EdgeInsets.all(14),
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Row(
+                                children: [
+                                  CircleAvatar(
+                                    radius: 18,
+                                    backgroundColor: AppColors.success.withValues(alpha: 0.15),
+                                    child: const Icon(
+                                      Icons.payments_outlined,
+                                      size: 20,
+                                      color: AppColors.success,
+                                    ),
+                                  ),
+                                  const SizedBox(width: 10),
+                                  Expanded(
+                                    child: Column(
+                                      crossAxisAlignment: CrossAxisAlignment.start,
+                                      children: [
+                                        Text(
+                                          booking.customerName,
+                                          style: const TextStyle(
+                                            fontWeight: FontWeight.w800,
+                                            fontSize: 15,
+                                          ),
+                                        ),
+                                        Text(
+                                          '${booking.vehicleDisplay} • Archived: ${_formatDate(dt)}',
+                                          style: const TextStyle(
+                                            color: AppColors.muted,
+                                            fontSize: 12,
+                                          ),
+                                          overflow: TextOverflow.ellipsis,
+                                        ),
+                                      ],
+                                    ),
+                                  ),
+                                  StatusBadge('Paid'),
+                                ],
+                              ),
+                              const Divider(height: 16),
+                              Row(
+                                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                                children: [
+                                  Text(
+                                    'Paid: ₱${booking.actualAmountPaid.toCurrency()} / ₱${booking.totalAmount.toCurrency()}',
+                                    style: const TextStyle(
+                                      fontSize: 12,
+                                      fontWeight: FontWeight.w700,
+                                      color: AppColors.success,
+                                    ),
+                                  ),
+                                ],
+                              ),
+                              const SizedBox(height: 10),
+                              Row(
+                                children: [
+                                  Expanded(
+                                    child: OutlinedButton.icon(
+                                      onPressed: () => Navigator.push(
+                                        context,
+                                        MaterialPageRoute(
+                                          builder: (_) =>
+                                              ReceiptScreen(booking: booking),
+                                        ),
+                                      ),
+                                      icon: const Icon(
+                                        Icons.receipt_long_outlined,
+                                        size: 14,
+                                      ),
+                                      label: const Text(
+                                        'View Receipt',
+                                        style: TextStyle(
+                                          fontSize: 11,
+                                          fontWeight: FontWeight.w700,
+                                        ),
+                                        overflow: TextOverflow.ellipsis,
+                                      ),
+                                      style: OutlinedButton.styleFrom(
+                                        visualDensity: VisualDensity.compact,
+                                        padding: const EdgeInsets.symmetric(
+                                          horizontal: 6,
+                                          vertical: 0,
+                                        ),
+                                        minimumSize: const Size(0, 32),
+                                      ),
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ],
+                          ),
+                        ),
+                      );
+                    }
+
+                    // Customer & Services
+                    return Card(
+                      elevation: 0,
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(12),
+                        side: const BorderSide(color: AppColors.border),
+                      ),
+                      child: InkWell(
+                        borderRadius: BorderRadius.circular(12),
+                        onTap: () => _openServiceDetails(booking),
+                        child: Padding(
+                          padding: const EdgeInsets.all(14),
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Row(
+                                children: [
+                                  Expanded(
+                                    child: Text(
+                                      booking.customerName,
+                                      style: const TextStyle(
+                                        fontWeight: FontWeight.w800,
+                                        fontSize: 16,
+                                        color: AppColors.ink,
+                                      ),
+                                    ),
+                                  ),
+                                  Container(
+                                    padding: const EdgeInsets.symmetric(
+                                      horizontal: 8,
+                                      vertical: 3,
+                                    ),
+                                    decoration: BoxDecoration(
+                                      color: Colors.blueGrey.withValues(
+                                        alpha: 0.12,
+                                      ),
+                                      borderRadius: BorderRadius.circular(6),
+                                      border: Border.all(
+                                        color: Colors.blueGrey,
+                                        width: 0.8,
+                                      ),
+                                    ),
+                                    child: const Row(
+                                      mainAxisSize: MainAxisSize.min,
+                                      children: [
+                                        Icon(
+                                          Icons.archive_outlined,
+                                          size: 12,
+                                          color: Colors.blueGrey,
+                                        ),
+                                        SizedBox(width: 4),
+                                        Text(
+                                          'Archived',
+                                          style: TextStyle(
+                                            color: Colors.blueGrey,
+                                            fontWeight: FontWeight.w700,
+                                            fontSize: 11,
+                                          ),
+                                        ),
+                                      ],
+                                    ),
+                                  ),
+                                ],
+                              ),
+                              const SizedBox(height: 4),
+                              Row(
+                                children: [
+                                  const Icon(
+                                    Icons.directions_car_outlined,
+                                    size: 15,
+                                    color: AppColors.muted,
+                                  ),
+                                  const SizedBox(width: 6),
+                                  Text(booking.vehicleDisplay, style: const TextStyle(
+                                      fontWeight: FontWeight.w600,
+                                      fontSize: 13,
+                                      color: AppColors.muted,
+                                    ),
+                                  ),
+                                  const Spacer(),
+                                  Text(
+                                    '₱${booking.totalAmount.toCurrency()}',
+                                    style: const TextStyle(
+                                      fontWeight: FontWeight.w800,
+                                      color: AppColors.burgundy,
+                                      fontSize: 15,
+                                    ),
+                                  ),
+                                ],
+                              ),
+                              const SizedBox(height: 2),
+                              Text(
+                                'Archived: ${_formatDate(dt)}',
+                                style: const TextStyle(
+                                  fontSize: 11,
+                                  color: AppColors.muted,
+                                ),
+                              ),
+                              const Divider(height: 18),
+                              Wrap(
+                                spacing: 6,
+                                runSpacing: 4,
+                                children: booking.services
+                                    .map(
+                                      (service) => Chip(
+                                        label: Text(
+                                          '${service.name} (${service.assignedEmployee.isNotEmpty ? service.assignedEmployee : "Unassigned"})',
+                                          style: const TextStyle(fontSize: 11),
+                                        ),
+                                        padding: EdgeInsets.zero,
+                                        visualDensity: VisualDensity.compact,
+                                        backgroundColor: AppColors.paper,
+                                        side: const BorderSide(
+                                          color: AppColors.border,
+                                        ),
+                                      ),
+                                    )
+                                    .toList(),
+                              ),
+                              const SizedBox(height: 10),
+                              Row(
+                                children: [
+                                  Text(
+                                    'Paid: ₱${booking.actualAmountPaid.toCurrency()}',
+                                    style: const TextStyle(
+                                      fontSize: 12,
+                                      fontWeight: FontWeight.w700,
+                                      color: AppColors.success,
+                                    ),
+                                  ),
+                                  const Spacer(),
+                                  OutlinedButton.icon(
+                                    onPressed: () =>
+                                        _openServiceDetails(booking),
+                                    icon: const Icon(
+                                      Icons.visibility_outlined,
+                                      size: 14,
+                                    ),
+                                    label: const Text(
+                                      'View',
+                                      style: TextStyle(
+                                        fontSize: 11,
+                                        fontWeight: FontWeight.w700,
+                                      ),
+                                    ),
+                                    style: OutlinedButton.styleFrom(
+                                      visualDensity: VisualDensity.compact,
+                                      padding: const EdgeInsets.symmetric(
+                                        horizontal: 8,
+                                        vertical: 0,
+                                      ),
+                                      minimumSize: const Size(0, 30),
+                                    ),
+                                  ),
+                                  const SizedBox(width: 6),
+                                  FilledButton.tonalIcon(
+                                    onPressed: () =>
+                                        _confirmRestoreBooking(booking),
+                                    icon: const Icon(
+                                      Icons.unarchive_outlined,
+                                      size: 14,
+                                    ),
+                                    label: const Text(
+                                      'Restore',
+                                      style: TextStyle(
+                                        fontSize: 11,
+                                        fontWeight: FontWeight.w700,
+                                      ),
+                                    ),
+                                    style: FilledButton.styleFrom(
+                                      visualDensity: VisualDensity.compact,
+                                      padding: const EdgeInsets.symmetric(
+                                        horizontal: 8,
+                                        vertical: 0,
+                                      ),
+                                      minimumSize: const Size(0, 30),
+                                    ),
+                                  ),
+                                  const SizedBox(width: 6),
+                                  IconButton(
+                                    tooltip: 'Delete permanently',
+                                    icon: const Icon(
+                                      Icons.delete_outline,
+                                      size: 18,
+                                      color: Colors.redAccent,
+                                    ),
+                                    onPressed: () =>
+                                        _confirmDeleteCustomerBooking(booking),
+                                    visualDensity: VisualDensity.compact,
+                                    padding: EdgeInsets.zero,
+                                    constraints: const BoxConstraints(
+                                      minWidth: 32,
+                                      minHeight: 32,
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ],
+                          ),
+                        ),
+                      ),
+                    );
+                  },
+                ),
+        ),
+      ],
+    );
+  }
+
+  Widget _buildArchiveCategoryFilterChip(String label) {
+    final isSelected = _archiveCategoryFilter == label;
+    return ChoiceChip(
+      label: Text(label),
+      selected: isSelected,
+      onSelected: (_) => setState(() => _archiveCategoryFilter = label),
+      selectedColor: AppColors.burgundyLight,
+      labelStyle: TextStyle(
+        color: isSelected ? AppColors.burgundy : AppColors.ink,
+        fontSize: 12,
+        fontWeight: isSelected ? FontWeight.w700 : FontWeight.w500,
+      ),
+      backgroundColor: Colors.white,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(20),
+        side: BorderSide(
+          color: isSelected ? AppColors.burgundy : AppColors.border,
+        ),
+      ),
+    );
+  }
+
+  Widget _buildArchiveDateFilterChip(String label) {
+    final isSelected = _archiveDateFilter == label;
+    return ChoiceChip(
+      label: Text(label),
+      selected: isSelected,
+      onSelected: (_) => setState(() => _archiveDateFilter = label),
+      selectedColor: AppColors.burgundyLight,
+      labelStyle: TextStyle(
+        color: isSelected ? AppColors.burgundy : AppColors.ink,
+        fontSize: 12,
+        fontWeight: isSelected ? FontWeight.w700 : FontWeight.w500,
+      ),
+      backgroundColor: Colors.white,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(20),
+        side: BorderSide(
+          color: isSelected ? AppColors.burgundy : AppColors.border,
+        ),
+      ),
     );
   }
 
@@ -2367,26 +4315,16 @@ class _ModuleScreenState extends State<ModuleScreen> {
   Future<void> _editMaterial(MaterialItem material) async {
     final result = await Navigator.push<bool>(
       context,
-      MaterialPageRoute(
-        builder: (_) => _AddGenericRecordScreen(
-          module: AppModule.materials,
-          material: material,
-        ),
-      ),
+      MaterialPageRoute(builder: (_) => AddMaterialScreen(material: material)),
     );
     if (result == true && mounted) setState(() {});
   }
 }
 
 class _AddGenericRecordScreen extends StatefulWidget {
-  const _AddGenericRecordScreen({
-    required this.module,
-    this.employee,
-    this.material,
-  });
+  const _AddGenericRecordScreen({required this.module, this.employee});
   final AppModule module;
   final Employee? employee;
-  final MaterialItem? material;
 
   @override
   State<_AddGenericRecordScreen> createState() =>
@@ -2395,27 +4333,32 @@ class _AddGenericRecordScreen extends StatefulWidget {
 
 class _AddGenericRecordScreenState extends State<_AddGenericRecordScreen> {
   final _formKey = GlobalKey<FormState>();
-  late final _name = TextEditingController(
-    text: widget.employee?.name ?? widget.material?.name ?? '',
-  );
-  late final _second = TextEditingController(
-    text: widget.employee?.role ?? widget.material?.quantity.toString() ?? '',
-  );
-  late final _third = TextEditingController(
-    text: widget.employee?.phone ?? widget.material?.price.toString() ?? '',
-  );
-  String? receiptPath;
+  late final _name = TextEditingController(text: widget.employee?.name ?? '');
+  late final _third = TextEditingController(text: widget.employee?.phone ?? '');
+
+  static const _roleOptions = [
+    'Detailer',
+    'Painter',
+    'Technician',
+    'Helper',
+    'Manager',
+    'Other',
+  ];
+
+  late String _selectedRole;
 
   @override
   void initState() {
     super.initState();
-    receiptPath = widget.material?.receiptPath;
+    final existingRole = widget.employee?.role ?? '';
+    _selectedRole = _roleOptions.contains(existingRole)
+        ? existingRole
+        : (_roleOptions.first);
   }
 
   @override
   void dispose() {
     _name.dispose();
-    _second.dispose();
     _third.dispose();
     super.dispose();
   }
@@ -2429,34 +4372,15 @@ class _AddGenericRecordScreenState extends State<_AddGenericRecordScreen> {
         data.addEmployee(
           Employee(
             name: _name.text.trim(),
-            role: _second.text.trim(),
+            role: _selectedRole,
             phone: _third.text.trim(),
           ),
         );
       } else {
         employee.name = _name.text.trim();
-        employee.role = _second.text.trim();
+        employee.role = _selectedRole;
         employee.phone = _third.text.trim();
         data.updateEmployee(employee);
-      }
-    } else if (widget.module == AppModule.materials) {
-      final material = widget.material;
-      if (material == null) {
-        data.addMaterial(
-          MaterialItem(
-            name: _name.text.trim(),
-            quantity: int.tryParse(_second.text.trim()) ?? 0,
-            price: double.tryParse(_third.text.trim().replaceAll(',', '')) ?? 0,
-            receiptPath: receiptPath,
-          ),
-        );
-      } else {
-        material.name = _name.text.trim();
-        material.quantity =
-            int.tryParse(_second.text.trim()) ?? material.quantity;
-        material.price = double.tryParse(_third.text.trim().replaceAll(',', '')) ?? material.price;
-        material.receiptPath = receiptPath ?? material.receiptPath;
-        data.updateMaterial(material);
       }
     }
     Navigator.pop(context, true);
@@ -2464,13 +4388,10 @@ class _AddGenericRecordScreenState extends State<_AddGenericRecordScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final isEmp = widget.module == AppModule.employees;
     return Scaffold(
       backgroundColor: AppColors.paper,
       appBar: AppBar(
-        title: Text(
-          '${widget.employee != null || widget.material != null ? 'Edit' : 'Add'} ${isEmp ? 'Employee' : 'Material Record'}',
-        ),
+        title: Text('${widget.employee != null ? 'Edit' : 'Add'} Employee'),
         leading: IconButton(
           icon: const Icon(Icons.arrow_back),
           onPressed: () => Navigator.pop(context),
@@ -2483,102 +4404,40 @@ class _AddGenericRecordScreenState extends State<_AddGenericRecordScreen> {
           children: [
             TextFormField(
               controller: _name,
-              decoration: InputDecoration(
-                labelText: isEmp ? 'Employee Full Name *' : 'Material / Item Name *',
-                hintText: isEmp ? 'e.g. Juan dela Cruz' : 'e.g. Meguiar\'s Wax 500ml',
+              decoration: const InputDecoration(
+                labelText: 'Employee Full Name *',
+                hintText: 'e.g. Juan dela Cruz',
               ),
-              validator: (v) => v == null || v.trim().isEmpty ? 'Required' : null,
+              validator: (v) =>
+                  v == null || v.trim().isEmpty ? 'Required' : null,
             ),
-            if (!isEmp) ...[
-              const SizedBox(height: 14),
-              // Photo picker from library
-              Row(
-                children: [
-                  Expanded(
-                    child: OutlinedButton.icon(
-                      onPressed: () async {
-                        final picker = ImagePicker();
-                        final image = await picker.pickImage(
-                          source: ImageSource.gallery,
-                        );
-                        if (image != null && mounted) {
-                          setState(() => receiptPath = image.path);
-                        }
-                      },
-                      icon: const Icon(Icons.photo_library_outlined),
-                      label: Text(
-                        receiptPath == null
-                            ? 'Pick photo from library (optional)'
-                            : 'Photo picked from library',
-                      ),
-                    ),
-                  ),
-                  if (receiptPath != null) ...[
-                    const SizedBox(width: 8),
-                    GestureDetector(
-                      onTap: () {
-                        showDialog(
-                          context: context,
-                          builder: (ctx) => Dialog(
-                            child: Image.file(File(receiptPath!)),
-                          ),
-                        );
-                      },
-                      child: ClipRRect(
-                        borderRadius: BorderRadius.circular(6),
-                        child: Image.file(
-                          File(receiptPath!),
-                          width: 44,
-                          height: 44,
-                          fit: BoxFit.cover,
-                        ),
-                      ),
-                    ),
-                    IconButton(
-                      icon: const Icon(Icons.close, size: 18),
-                      tooltip: 'Remove photo',
-                      onPressed: () => setState(() => receiptPath = null),
-                    ),
-                  ],
-                ],
-              ),
-            ],
             const SizedBox(height: 14),
-            TextFormField(
-              controller: _second,
-              keyboardType: isEmp ? TextInputType.text : TextInputType.number,
-              decoration: InputDecoration(
-                labelText: isEmp
-                    ? 'Role (e.g. Detailer, Painter, Technician) *'
-                    : 'Quantity in Stock *',
-                hintText: isEmp ? 'e.g. Master Detailer' : 'e.g. 10',
+            DropdownButtonFormField<String>(
+              initialValue: _selectedRole,
+              decoration: const InputDecoration(
+                labelText: 'Role *',
+                prefixIcon: Icon(Icons.work_outline, size: 20),
               ),
-              validator: (v) {
-                if (v == null || v.trim().isEmpty) return 'This field is required';
-                if (!isEmp) {
-                  final parsed = int.tryParse(v.trim());
-                  if (parsed == null || parsed < 0) {
-                    return 'Enter a valid non-negative integer';
-                  }
-                }
-                return null;
+              items: _roleOptions
+                  .map((r) => DropdownMenuItem(value: r, child: Text(r)))
+                  .toList(),
+              onChanged: (val) {
+                if (val != null) setState(() => _selectedRole = val);
               },
+              validator: (v) =>
+                  v == null || v.isEmpty ? 'Please select a role' : null,
             ),
             const SizedBox(height: 14),
             TextFormField(
               controller: _third,
-              keyboardType: isEmp ? TextInputType.phone : const TextInputType.numberWithOptions(decimal: true),
-              decoration: InputDecoration(
-                labelText: isEmp ? 'Phone Number *' : 'Unit Price (₱) *',
-                hintText: isEmp ? 'e.g. 0917 123 4567' : 'e.g. 350.00',
+              keyboardType: TextInputType.phone,
+              decoration: const InputDecoration(
+                labelText: 'Phone Number *',
+                hintText: 'e.g. 0917 123 4567',
               ),
               validator: (v) {
-                if (v == null || v.trim().isEmpty) return 'This field is required';
-                if (!isEmp) {
-                  final parsed = double.tryParse(v.trim().replaceAll(',', ''));
-                  if (parsed == null || parsed < 0) {
-                    return 'Enter a valid non-negative price';
-                  }
+                if (v == null || v.trim().isEmpty) {
+                  return 'This field is required';
                 }
                 return null;
               },
@@ -2598,3 +4457,5 @@ class _AddGenericRecordScreenState extends State<_AddGenericRecordScreen> {
     );
   }
 }
+
+

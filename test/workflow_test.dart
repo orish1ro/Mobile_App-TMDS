@@ -150,13 +150,13 @@ void main() {
         brand: 'Toyota',
         model: 'Vios',
         services: [service1, service2],
-        actualAmountPaid: 1500.0, // Customer pays downpayment
+        actualAmountPaid: 31500.0, // Customer pays the required 50% downpayment
       );
 
       // Verify total
       expect(booking.totalAmount, equals(63000.0));
-      expect(booking.actualAmountPaid, equals(1500.0));
-      expect(booking.balance, equals(61500.0));
+      expect(booking.actualAmountPaid, equals(31500.0));
+      expect(booking.balance, equals(31500.0));
       expect(booking.serviceStatus, equals('In Progress'));
       expect(booking.paymentStatus, equals('Partially Paid'));
 

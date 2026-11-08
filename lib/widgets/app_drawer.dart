@@ -39,7 +39,10 @@ class TmdsDrawer extends StatelessWidget {
         actions: [
           TextButton(
             onPressed: () => Navigator.pop(ctx),
-            child: const Text('Cancel', style: TextStyle(color: AppColors.muted)),
+            child: const Text(
+              'Cancel',
+              style: TextStyle(color: AppColors.muted),
+            ),
           ),
           FilledButton(
             onPressed: () async {
@@ -75,10 +78,10 @@ class TmdsDrawer extends StatelessWidget {
               child: const Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Icon(
-                    Icons.directions_car_filled_outlined,
-                    color: Colors.white,
-                    size: 34,
+                  Image(
+                    image: AssetImage('lib/assets/logo.jpg'),
+                    height: 42,
+                    fit: BoxFit.contain,
                   ),
                   SizedBox(height: 14),
                   Text(
@@ -138,10 +141,15 @@ class TmdsDrawer extends StatelessWidget {
             _drawerItem(
               icon: Icons.build_outlined,
               label: 'Add Service',
-              isSelected: currentRoute == 'Add Service' || currentRoute == 'Add Service (Catalog)',
+              isSelected:
+                  currentRoute == 'Add Service' ||
+                  currentRoute == 'Add Service (Catalog)',
               onTap: () {
                 Navigator.pop(context);
-                if (currentRoute == 'Add Service' || currentRoute == 'Add Service (Catalog)') return;
+                if (currentRoute == 'Add Service' ||
+                    currentRoute == 'Add Service (Catalog)') {
+                  return;
+                }
                 Navigator.push(
                   context,
                   MaterialPageRoute(builder: (_) => const AddServiceScreen()),
@@ -170,13 +178,11 @@ class TmdsDrawer extends StatelessWidget {
               onTap: () {
                 Navigator.pop(context);
                 if (currentRoute == 'Archives') return;
-                Navigator.push(
+                Navigator.pushReplacement(
                   context,
                   MaterialPageRoute(
-                    builder: (_) => const ModuleScreen(
-                      module: AppModule.customers,
-                      initialFilter: 'Archived',
-                    ),
+                    builder: (_) =>
+                        const ModuleScreen(module: AppModule.archives),
                   ),
                 );
               },

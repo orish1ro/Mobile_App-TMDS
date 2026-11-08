@@ -16,6 +16,53 @@ class SettingsScreen extends StatefulWidget {
 
 class _SettingsScreenState extends State<SettingsScreen> {
 
+  // ── Delete all archives ───────────────────────────────
+  void _confirmDeleteAllArchives() {
+    showDialog(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        backgroundColor: Colors.white,
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+        title: const Row(
+          children: [
+            Icon(Icons.delete_forever, color: Colors.redAccent, size: 22),
+            SizedBox(width: 8),
+            Text(
+              'Delete All Archives?',
+              style: TextStyle(fontWeight: FontWeight.w800, fontSize: 17),
+            ),
+          ],
+        ),
+        content: const Text(
+          'This will permanently delete ALL archived records. This action cannot be undone.',
+          style: TextStyle(color: AppColors.ink, fontSize: 14),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx),
+            child: const Text('Cancel', style: TextStyle(color: AppColors.muted)),
+          ),
+          FilledButton(
+            onPressed: () {
+              Navigator.pop(ctx);
+              AppData.instance.deleteAllArchives();
+              if (mounted) {
+                ScaffoldMessenger.of(context).showSnackBar(
+                  const SnackBar(
+                    content: Text('All archived records deleted.'),
+                    backgroundColor: Colors.redAccent,
+                  ),
+                );
+              }
+            },
+            style: FilledButton.styleFrom(backgroundColor: Colors.redAccent),
+            child: const Text('Delete All'),
+          ),
+        ],
+      ),
+    );
+  }
+
   // ── Logout ──────────────────────────────────────────────
   void _confirmLogout() {
     showDialog(
@@ -324,6 +371,20 @@ class _SettingsScreenState extends State<SettingsScreen> {
                 title: const Text('View Archives'),
                 subtitle: const Text('Access completed and auto-archived records'),
                 trailing: const Icon(Icons.chevron_right, color: AppColors.muted),
+              ),
+              const Divider(height: 1, indent: 16, endIndent: 16),
+              ListTile(
+                onTap: _confirmDeleteAllArchives,
+                leading: const Icon(
+                  Icons.delete_forever,
+                  color: Colors.redAccent,
+                ),
+                title: const Text(
+                  'Delete Archives',
+                  style: TextStyle(color: Colors.redAccent, fontWeight: FontWeight.w600),
+                ),
+                subtitle: const Text('Permanently remove all archived records'),
+                trailing: const Icon(Icons.chevron_right, color: Colors.redAccent),
               ),
             ],
           ),

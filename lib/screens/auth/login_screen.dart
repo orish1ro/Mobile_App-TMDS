@@ -15,12 +15,12 @@ class LoginScreen extends StatefulWidget {
 }
 
 class _LoginScreenState extends State<LoginScreen> {
-  final formKey            = GlobalKey<FormState>();
-  final emailController    = TextEditingController();
+  final formKey = GlobalKey<FormState>();
+  final emailController = TextEditingController();
   final passwordController = TextEditingController();
-  bool obscurePassword  = true;
-  bool loading          = false;
-  bool rememberMe       = true;
+  bool obscurePassword = true;
+  bool loading = false;
+  bool rememberMe = true;
 
   @override
   void initState() {
@@ -33,9 +33,9 @@ class _LoginScreenState extends State<LoginScreen> {
   /// its own autofill/save-password suggestion naturally.
   Future<void> _loadRememberFlag() async {
     try {
-      final prefs       = await SharedPreferences.getInstance();
+      final prefs = await SharedPreferences.getInstance();
       final savedRemember = prefs.getBool('remember_credentials') ?? true;
-      final savedEmail    = prefs.getString('saved_email') ?? '';
+      final savedEmail = prefs.getString('saved_email') ?? '';
 
       if (mounted) {
         setState(() {
@@ -95,10 +95,7 @@ class _LoginScreenState extends State<LoginScreen> {
       if (mounted) {
         setState(() => loading = false);
         ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text(e.message),
-            backgroundColor: Colors.redAccent,
-          ),
+          SnackBar(content: Text(e.message), backgroundColor: Colors.redAccent),
         );
       }
     } catch (e) {
@@ -115,8 +112,9 @@ class _LoginScreenState extends State<LoginScreen> {
   }
 
   void _openForgotPasswordDialog() {
-    final resetEmailController =
-        TextEditingController(text: emailController.text.trim());
+    final resetEmailController = TextEditingController(
+      text: emailController.text.trim(),
+    );
     bool isResetting = false;
 
     showDialog(
@@ -124,7 +122,9 @@ class _LoginScreenState extends State<LoginScreen> {
       builder: (ctx) => StatefulBuilder(
         builder: (context, setModalState) => AlertDialog(
           backgroundColor: Colors.white,
-          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(16),
+          ),
           title: const Row(
             children: [
               Icon(Icons.lock_reset, color: AppColors.burgundy, size: 24),
@@ -159,7 +159,10 @@ class _LoginScreenState extends State<LoginScreen> {
           actions: [
             TextButton(
               onPressed: isResetting ? null : () => Navigator.pop(ctx),
-              child: const Text('Cancel', style: TextStyle(color: AppColors.muted)),
+              child: const Text(
+                'Cancel',
+                style: TextStyle(color: AppColors.muted),
+              ),
             ),
             FilledButton(
               style: FilledButton.styleFrom(
@@ -196,15 +199,20 @@ class _LoginScreenState extends State<LoginScreen> {
                         builder: (c) => AlertDialog(
                           backgroundColor: Colors.white,
                           shape: RoundedRectangleBorder(
-                              borderRadius: BorderRadius.circular(16)),
+                            borderRadius: BorderRadius.circular(16),
+                          ),
                           title: const Row(
                             children: [
-                              Icon(Icons.check_circle,
-                                  color: AppColors.success, size: 24),
+                              Icon(
+                                Icons.check_circle,
+                                color: AppColors.success,
+                                size: 24,
+                              ),
                               SizedBox(width: 8),
-                              Text('Reset Link Sent',
-                                  style:
-                                      TextStyle(fontWeight: FontWeight.w800)),
+                              Text(
+                                'Reset Link Sent',
+                                style: TextStyle(fontWeight: FontWeight.w800),
+                              ),
                             ],
                           ),
                           content: Text(
@@ -215,7 +223,8 @@ class _LoginScreenState extends State<LoginScreen> {
                           actions: [
                             FilledButton(
                               style: FilledButton.styleFrom(
-                                  backgroundColor: AppColors.burgundy),
+                                backgroundColor: AppColors.burgundy,
+                              ),
                               onPressed: () => Navigator.pop(c),
                               child: const Text('Got it'),
                             ),
@@ -228,7 +237,9 @@ class _LoginScreenState extends State<LoginScreen> {
                       width: 16,
                       height: 16,
                       child: CircularProgressIndicator(
-                          strokeWidth: 2, color: Colors.white),
+                        strokeWidth: 2,
+                        color: Colors.white,
+                      ),
                     )
                   : const Text('Send Reset Link'),
             ),
@@ -262,10 +273,10 @@ class _LoginScreenState extends State<LoginScreen> {
                     ),
                     child: const Column(
                       children: [
-                        Icon(
-                          Icons.directions_car_filled_outlined,
-                          color: Colors.white,
-                          size: 48,
+                        Image(
+                          image: AssetImage('lib/assets/logo.jpg'),
+                          height: 58,
+                          fit: BoxFit.contain,
                         ),
                         SizedBox(height: 10),
                         Text(
@@ -376,9 +387,10 @@ class _LoginScreenState extends State<LoginScreen> {
                             child: const Text(
                               'Save & Autofill',
                               style: TextStyle(
-                                  fontSize: 13,
-                                  color: AppColors.ink,
-                                  fontWeight: FontWeight.w500),
+                                fontSize: 13,
+                                color: AppColors.ink,
+                                fontWeight: FontWeight.w500,
+                              ),
                             ),
                           ),
                         ],

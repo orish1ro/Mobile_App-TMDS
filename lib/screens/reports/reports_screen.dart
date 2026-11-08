@@ -1,3 +1,4 @@
+import 'package:tmds_app/core/utils/currency_format.dart';
 import 'package:flutter/material.dart';
 
 import '../../core/theme/app_colors.dart';
@@ -241,6 +242,7 @@ class _ReportsScreenState extends State<ReportsScreen> {
                   // Quick Preset Chips
                   SingleChildScrollView(
                     scrollDirection: Axis.horizontal,
+                    physics: const BouncingScrollPhysics(),
                     child: Row(
                       children: [
                         _buildPresetChip('Last 7 Days', '7d'),
@@ -305,12 +307,12 @@ class _ReportsScreenState extends State<ReportsScreen> {
               ),
               SummaryCard(
                 label: 'Collected',
-                value: '₱${revenue.toStringAsFixed(0)}',
+                value: '₱${revenue.toCurrency()}',
                 icon: Icons.payments_outlined,
               ),
               SummaryCard(
                 label: 'Materials Value',
-                value: '₱${materials.toStringAsFixed(0)}',
+                value: '₱${materials.toCurrency()}',
                 icon: Icons.inventory_2_outlined,
               ),
             ],
@@ -389,7 +391,7 @@ class _ReportsScreenState extends State<ReportsScreen> {
                                   crossAxisAlignment: CrossAxisAlignment.end,
                                   children: [
                                     Text(
-                                      '₱${booking.actualAmountPaid.toStringAsFixed(0)}',
+                                      '₱${booking.actualAmountPaid.toCurrency()}',
                                       style: const TextStyle(
                                         fontWeight: FontWeight.w800,
                                         color: AppColors.burgundy,
@@ -438,3 +440,4 @@ class _ReportsScreenState extends State<ReportsScreen> {
       ? 'Revenue and service activity are strong for this selected range.'
       : 'Activity is low for this selected date range (indicator: LOW).';
 }
+

@@ -1,3 +1,4 @@
+import 'package:tmds_app/core/utils/currency_format.dart';
 import 'package:flutter/material.dart';
 
 import '../../core/theme/app_colors.dart';
@@ -18,21 +19,6 @@ class ReceiptScreen extends StatelessWidget {
         icon: const Icon(Icons.arrow_back),
         onPressed: () => Navigator.pop(context),
       ),
-      actions: [
-        IconButton(
-          tooltip: 'Screenshot or Print Receipt',
-          onPressed: () => showDialog<void>(
-            context: context,
-            builder: (_) => const AlertDialog(
-              title: Text('Ready for Screenshot / Camera Capture'),
-              content: Text(
-                'This electronic receipt is formatted for clear screen capture or mobile printing to share with the customer.',
-              ),
-            ),
-          ),
-          icon: const Icon(Icons.camera_alt_outlined),
-        ),
-      ],
     ),
     body: ListView(
       padding: const EdgeInsets.all(20),
@@ -90,13 +76,13 @@ class ReceiptScreen extends StatelessWidget {
 
                 _row(
                   'Total Amount',
-                  '₱${booking.totalAmount.toStringAsFixed(2)}',
+                  '₱${booking.totalAmount.toCurrency()}',
                 ),
                 _row(
                   'Total Paid',
-                  '₱${booking.actualAmountPaid.toStringAsFixed(2)}',
+                  '₱${booking.actualAmountPaid.toCurrency()}',
                 ),
-                _row('Balance Due', '₱${booking.balance.toStringAsFixed(2)}'),
+                _row('Balance Due', '₱${booking.balance.toCurrency()}'),
                 _row('Payment Status', booking.paymentStatus),
                 _row('Service Status', booking.serviceStatus),
 
@@ -125,7 +111,7 @@ class ReceiptScreen extends StatelessWidget {
                             ),
                           ),
                           Text(
-                            '₱${txn.amount.toStringAsFixed(2)}',
+                            '₱${txn.amount.toCurrency()}',
                             style: const TextStyle(
                               fontSize: 11,
                               fontWeight: FontWeight.w600,
@@ -158,24 +144,6 @@ class ReceiptScreen extends StatelessWidget {
           ),
         ),
         const SizedBox(height: 16),
-        FilledButton.icon(
-          onPressed: () {
-            ScaffoldMessenger.of(context).showSnackBar(
-              const SnackBar(
-                content: Text('E-Receipt ready to print or capture!'),
-                backgroundColor: AppColors.success,
-              ),
-            );
-          },
-          icon: const Icon(Icons.print_outlined),
-          label: const Text('Print / Share Receipt'),
-          style: FilledButton.styleFrom(
-            backgroundColor: AppColors.burgundy,
-            minimumSize: const Size.fromHeight(48),
-            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
-          ),
-        ),
-        const SizedBox(height: 10),
         OutlinedButton(
           onPressed: () => Navigator.pop(context),
           style: OutlinedButton.styleFrom(
@@ -184,12 +152,6 @@ class ReceiptScreen extends StatelessWidget {
             shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
           ),
           child: const Text('Back to Service Details'),
-        ),
-        const SizedBox(height: 14),
-        const Text(
-          'Please take a photo or screenshot of this electronic receipt for customer validation and warranty.',
-          textAlign: TextAlign.center,
-          style: TextStyle(color: AppColors.muted, fontSize: 12),
         ),
       ],
     ),
@@ -226,3 +188,4 @@ class ReceiptScreen extends StatelessWidget {
     ),
   );
 }
+
