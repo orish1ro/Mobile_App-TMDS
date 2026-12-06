@@ -1,16 +1,28 @@
 import 'package:tmds_app/core/utils/currency_format.dart';
 import 'dart:io';
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 
 import '../../core/theme/app_colors.dart';
+import '../../core/utils/validators.dart';
 import '../../models/customer_booking.dart';
 import '../../models/employee.dart';
 import '../../models/employee_payout.dart';
 import '../../models/material.dart';
 import '../../models/service_item.dart';
 import '../../services/app_data.dart';
+import '../../widgets/app_card.dart';
+import '../../widgets/app_dialogs.dart';
 import '../../widgets/app_drawer.dart';
+import '../../widgets/app_filter_chips.dart';
+import '../../widgets/app_search_bar.dart';
+import '../../widgets/app_snackbar.dart';
+import '../../widgets/empty_state.dart';
+import '../../widgets/money_text.dart';
+import '../../widgets/page_container.dart';
+import '../../widgets/progress_bar_paid.dart';
+import '../../widgets/skeleton_card.dart';
 import '../../widgets/status_badge.dart';
 import 'add_material_screen.dart';
 import '../customer/add_customer_screen.dart';
@@ -41,7 +53,7 @@ class _ModuleScreenState extends State<ModuleScreen> {
   String _paymentFilter = 'All';
   String _employeeRoleFilter = 'All roles';
   String _archiveDateFilter = 'All';
-  String _archiveCategoryFilter = 'Customer & Services';
+  String _archiveCategoryFilter = 'Customers & Services';
   DateTimeRange? _archiveDateRange;
 
   @override
@@ -140,80 +152,52 @@ class _ModuleScreenState extends State<ModuleScreen> {
     );
     if (error != null) {
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text(error), backgroundColor: Colors.redAccent),
-        );
+        AppSnackbar.showError(context, error);
       }
       return;
     }
     if (mounted) {
       setState(() {});
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text(
-            'Status updated to $newStatus for ${booking.customerName}',
-          ),
-          backgroundColor: AppColors.success,
-        ),
+      AppSnackbar.showSuccess(
+        context,
+        'Status updated to $newStatus for ${booking.customerName}.',
       );
     }
   }
 
   Future<void> _archiveCustomerBooking(CustomerBooking booking) async {
     if (booking.balance > 0) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text(
-            'Cannot archive! The payment must be fully paid first.',
-          ),
-          backgroundColor: Colors.redAccent,
-        ),
+      AppSnackbar.showError(
+        context,
+        'Cannot archive. The payment must be fully paid first.',
       );
       return;
     }
 
     if (booking.serviceStatus != 'Released') {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text(
-            'Only released vehicles can be archived! Please release the vehicle first.',
-          ),
-          backgroundColor: Colors.redAccent,
-        ),
+      AppSnackbar.showError(
+        context,
+        'Only released vehicles can be archived. Please release the vehicle first.',
       );
       return;
     }
 
-    final confirmed = await showDialog<bool>(
+    final confirmed = await showConfirmDialog(
       context: context,
-      builder: (ctx) => AlertDialog(
-        title: const Text('Warning: Archive Record?'),
-        content: Text(
+      title: 'Archive record?',
+      message:
           'Are you sure you want to archive ${booking.customerName}\'s booking? This moves it to Archives.',
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(ctx, false),
-            child: const Text('Cancel'),
-          ),
-          FilledButton(
-            style: FilledButton.styleFrom(backgroundColor: AppColors.burgundy),
-            onPressed: () => Navigator.pop(ctx, true),
-            child: const Text('Archive'),
-          ),
-        ],
-      ),
+      confirmLabel: 'Archive',
+      icon: Icons.archive_outlined,
     );
 
     if (confirmed == true) {
       final success = AppData.instance.archiveBooking(booking.id);
       if (success && mounted) {
         setState(() {});
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text('${booking.customerName} moved to Archives.'),
-            backgroundColor: AppColors.burgundy,
-          ),
+        AppSnackbar.showInfo(
+          context,
+          '${booking.customerName} moved to Archives.',
         );
       }
     }
@@ -229,109 +213,44 @@ class _ModuleScreenState extends State<ModuleScreen> {
     }
   }
 
-  void _confirmDeleteCustomerBooking(CustomerBooking booking) {
-    showDialog(
+  Future<void> _confirmDeleteCustomerBooking(CustomerBooking booking) async {
+    final confirmed = await showConfirmDialog(
       context: context,
-      builder: (ctx) => AlertDialog(
-        backgroundColor: Colors.white,
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
-        title: const Row(
-          children: [
-            Icon(
-              Icons.warning_amber_rounded,
-              color: Colors.redAccent,
-              size: 24,
-            ),
-            SizedBox(width: 8),
-            Text(
-              'Delete Booking?',
-              style: TextStyle(fontWeight: FontWeight.w800, fontSize: 17),
-            ),
-          ],
-        ),
-        content: Text(
+      title: 'Delete booking?',
+      message:
           'Are you sure you want to permanently delete the booking for ${booking.customerName} (${booking.vehicleDisplay})? This action cannot be undone.',
-          style: const TextStyle(fontSize: 14, color: AppColors.ink),
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(ctx),
-            child: const Text(
-              'Cancel',
-              style: TextStyle(color: AppColors.muted),
-            ),
-          ),
-          FilledButton(
-            style: FilledButton.styleFrom(backgroundColor: Colors.redAccent),
-            onPressed: () {
-              AppData.instance.removeBooking(booking.id);
-              Navigator.pop(ctx);
-              if (mounted) {
-                setState(() {});
-                ScaffoldMessenger.of(context).showSnackBar(
-                  SnackBar(
-                    content: Text(
-                      'Booking for ${booking.customerName} deleted.',
-                    ),
-                    backgroundColor: Colors.redAccent,
-                  ),
-                );
-              }
-            },
-            child: const Text('Delete'),
-          ),
-        ],
-      ),
+      confirmLabel: 'Delete',
+      icon: Icons.warning_amber_rounded,
+      isDanger: true,
     );
+    if (!confirmed) return;
+
+    AppData.instance.removeBooking(booking.id);
+    if (mounted) {
+      setState(() {});
+      AppSnackbar.showError(
+        context,
+        'Booking for ${booking.customerName} deleted.',
+      );
+    }
   }
 
   Future<void> _confirmArchiveFromPayment(CustomerBooking booking) async {
     if (booking.balance > 0) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text(
-            'Cannot archive! The payment must be fully paid first.',
-          ),
-          backgroundColor: Colors.redAccent,
-        ),
+      AppSnackbar.showError(
+        context,
+        'Cannot archive. The payment must be fully paid first.',
       );
       return;
     }
 
-    final confirmed = await showDialog<bool>(
+    final confirmed = await showConfirmDialog(
       context: context,
-      builder: (ctx) => AlertDialog(
-        backgroundColor: Colors.white,
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
-        title: const Row(
-          children: [
-            Icon(Icons.archive_outlined, color: AppColors.burgundy, size: 22),
-            SizedBox(width: 8),
-            Text(
-              'Archive Record',
-              style: TextStyle(fontWeight: FontWeight.w800, fontSize: 17),
-            ),
-          ],
-        ),
-        content: Text(
+      title: 'Archive record',
+      message:
           'Are you sure you want to archive this record for ${booking.customerName} (${booking.vehicleDisplay})? This will move it to the Archives section.',
-          style: const TextStyle(fontSize: 14, color: AppColors.ink),
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(ctx, false),
-            child: const Text(
-              'Cancel',
-              style: TextStyle(color: AppColors.muted),
-            ),
-          ),
-          FilledButton(
-            style: FilledButton.styleFrom(backgroundColor: AppColors.burgundy),
-            onPressed: () => Navigator.pop(ctx, true),
-            child: const Text('Archive'),
-          ),
-        ],
-      ),
+      confirmLabel: 'Archive',
+      icon: Icons.archive_outlined,
     );
 
     if (confirmed == true) {
@@ -340,104 +259,78 @@ class _ModuleScreenState extends State<ModuleScreen> {
       AppData.instance.updateBooking(booking);
       if (mounted) {
         setState(() {});
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text('${booking.customerName} moved to Archives.'),
-            backgroundColor: AppColors.burgundy,
-          ),
+        AppSnackbar.showInfo(
+          context,
+          '${booking.customerName} moved to Archives.',
         );
       }
     }
   }
 
   Future<void> _confirmRestoreBooking(CustomerBooking booking) async {
-    final confirmed = await showDialog<bool>(
+    final confirmed = await showConfirmDialog(
       context: context,
-      builder: (ctx) => AlertDialog(
-        backgroundColor: Colors.white,
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
-        title: const Row(
-          children: [
-            Icon(Icons.unarchive_outlined, color: AppColors.burgundy, size: 22),
-            SizedBox(width: 8),
-            Text(
-              'Restore Record?',
-              style: TextStyle(fontWeight: FontWeight.w800, fontSize: 17),
-            ),
-          ],
-        ),
-        content: Text(
+      title: 'Restore record?',
+      message:
           'Are you sure you want to restore ${booking.customerName}\'s booking back to active records?',
-          style: const TextStyle(fontSize: 14, color: AppColors.ink),
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(ctx, false),
-            child: const Text(
-              'Cancel',
-              style: TextStyle(color: AppColors.muted),
-            ),
-          ),
-          FilledButton(
-            style: FilledButton.styleFrom(backgroundColor: AppColors.burgundy),
-            onPressed: () => Navigator.pop(ctx, true),
-            child: const Text('Restore'),
-          ),
-        ],
-      ),
+      confirmLabel: 'Restore',
+      icon: Icons.unarchive_outlined,
     );
 
     if (confirmed == true) {
       AppData.instance.unarchiveBooking(booking.id);
       if (mounted) {
         setState(() {});
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text('${booking.customerName} restored to active list.'),
-            backgroundColor: AppColors.success,
-          ),
+        AppSnackbar.showSuccess(
+          context,
+          '${booking.customerName} restored to active list.',
         );
       }
     }
   }
 
   void _viewMaterialDetail(MaterialItem mat) {
-    showDialog(
+    final theme = Theme.of(context);
+    showAppDialog<void>(
       context: context,
-      builder: (ctx) => AlertDialog(
-        backgroundColor: Colors.white,
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
-        title: Row(
-          children: [
-            const Icon(Icons.inventory_2, color: AppColors.burgundy, size: 22),
-            const SizedBox(width: 8),
-            Expanded(
-              child: Text(
-                mat.name,
-                style: const TextStyle(
-                  fontWeight: FontWeight.w800,
-                  fontSize: 17,
-                ),
-              ),
-            ),
-          ],
-        ),
-        content: SizedBox(
-          width: 450,
-          child: SingleChildScrollView(
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                if (mat.receiptPath != null) ...[
-                  ClipRRect(
-                    borderRadius: BorderRadius.circular(8),
-                    child: GestureDetector(
-                      onTap: () => _viewPhoto(mat.receiptPath!),
-                      child: Stack(
-                        alignment: Alignment.bottomRight,
-                        children: [
-                          Image.file(
+      title: mat.name,
+      icon: Icons.inventory_2,
+      content: (ctx) => Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          if (mat.receiptPath != null) ...[
+            ClipRRect(
+              borderRadius: BorderRadius.circular(AppRadius.r12),
+              child: GestureDetector(
+                onTap: () => _viewPhoto(mat.receiptPath!),
+                child: Stack(
+                  alignment: Alignment.bottomRight,
+                  children: [
+                    kIsWeb
+                        ? Container(
+                            height: 140,
+                            width: double.infinity,
+                            color: AppColors.neutralBg,
+                            child: Center(
+                              child: Column(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  const Icon(
+                                    Icons.receipt_long_outlined,
+                                    size: 36,
+                                    color: AppColors.mutedWarm,
+                                  ),
+                                  const SizedBox(height: AppSpacing.xs),
+                                  Text(
+                                    'Receipt preview unavailable on web',
+                                    style: theme.textTheme.bodySmall,
+                                  ),
+                                ],
+                              ),
+                            ),
+                          )
+                        : Image.file(
                             File(mat.receiptPath!),
                             height: 180,
                             width: double.infinity,
@@ -445,267 +338,182 @@ class _ModuleScreenState extends State<ModuleScreen> {
                             errorBuilder: (context, error, stackTrace) =>
                                 Container(
                                   height: 120,
-                                  color: AppColors.paper,
+                                  color: AppColors.background,
                                   child: const Center(
                                     child: Text('Photo not available'),
                                   ),
                                 ),
                           ),
-                          Container(
-                            margin: const EdgeInsets.all(8),
-                            padding: const EdgeInsets.symmetric(
-                              horizontal: 8,
-                              vertical: 4,
-                            ),
-                            decoration: BoxDecoration(
-                              color: Colors.black54,
-                              borderRadius: BorderRadius.circular(6),
-                            ),
-                            child: const Row(
-                              mainAxisSize: MainAxisSize.min,
-                              children: [
-                                Icon(
-                                  Icons.zoom_in,
-                                  color: Colors.white,
-                                  size: 14,
-                                ),
-                                SizedBox(width: 4),
-                                Text(
-                                  'Tap to zoom',
-                                  style: TextStyle(
-                                    color: Colors.white,
-                                    fontSize: 11,
-                                  ),
-                                ),
-                              ],
+                    Container(
+                      margin: const EdgeInsets.all(AppSpacing.sm),
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: AppSpacing.sm,
+                        vertical: AppSpacing.xs,
+                      ),
+                      decoration: BoxDecoration(
+                        color: AppColors.inkWarm.withValues(alpha: 0.72),
+                        borderRadius: BorderRadius.circular(AppRadius.r12),
+                      ),
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          const Icon(
+                            Icons.zoom_in,
+                            color: Colors.white,
+                            size: 14,
+                          ),
+                          const SizedBox(width: AppSpacing.xs),
+                          Text(
+                            'Tap to zoom',
+                            style: theme.textTheme.labelSmall?.copyWith(
+                              color: Colors.white,
                             ),
                           ),
                         ],
                       ),
                     ),
-                  ),
-                  const SizedBox(height: 12),
-                ],
-                Container(
-                  padding: const EdgeInsets.all(12),
-                  decoration: BoxDecoration(
-                    color: AppColors.paper,
-                    borderRadius: BorderRadius.circular(10),
-                    border: Border.all(color: AppColors.border),
-                  ),
-                  child: Row(
-                    mainAxisAlignment: MainAxisAlignment.spaceAround,
-                    children: [
-                      Column(
-                        children: [
-                          const Text(
-                            'Total Items',
-                            style: TextStyle(
-                              color: AppColors.muted,
-                              fontSize: 11,
-                            ),
-                          ),
-                          const SizedBox(height: 2),
-                          Text(
-                            '${mat.items.isNotEmpty ? mat.items.length : mat.quantity}',
-                            style: const TextStyle(
-                              fontWeight: FontWeight.w800,
-                              fontSize: 16,
-                              color: AppColors.ink,
-                            ),
-                          ),
-                        ],
-                      ),
-                      Column(
-                        children: [
-                          const Text(
-                            'Overall Expense',
-                            style: TextStyle(
-                              color: AppColors.muted,
-                              fontSize: 11,
-                            ),
-                          ),
-                          const SizedBox(height: 2),
-                          Text(
-                            '₱${mat.totalExpense.toCurrency()}',
-                            style: const TextStyle(
-                              fontWeight: FontWeight.w800,
-                              fontSize: 16,
-                              color: AppColors.burgundy,
-                            ),
-                          ),
-                        ],
-                      ),
-                    ],
-                  ),
+                  ],
                 ),
-                if (mat.items.isNotEmpty) ...[
-                  const SizedBox(height: 14),
-                  const Text(
-                    'Products Breakdown',
-                    style: TextStyle(
-                      fontWeight: FontWeight.w700,
-                      fontSize: 13,
-                      color: AppColors.ink,
+              ),
+            ),
+            const SizedBox(height: AppSpacing.md),
+          ],
+          Container(
+            padding: const EdgeInsets.all(AppSpacing.md),
+            decoration: BoxDecoration(
+              color: AppColors.background,
+              borderRadius: BorderRadius.circular(AppRadius.r12),
+              border: Border.all(color: AppColors.border),
+            ),
+            child: Row(
+              mainAxisAlignment: MainAxisAlignment.spaceAround,
+              children: [
+                Column(
+                  children: [
+                    Text('Total items', style: theme.textTheme.labelSmall),
+                    const SizedBox(height: 2),
+                    Text(
+                      '${mat.items.isNotEmpty ? mat.items.length : mat.quantity}',
+                      style: theme.textTheme.titleMedium,
                     ),
-                  ),
-                  const SizedBox(height: 6),
-                  SingleChildScrollView(
-                    scrollDirection: Axis.horizontal,
-                    child: DataTable(
-                      headingRowHeight: 36,
-                      dataRowMinHeight: 36,
-                      dataRowMaxHeight: 44,
-                      columns: const [
-                        DataColumn(
-                          label: Text(
-                            'Product',
-                            style: TextStyle(
-                              fontWeight: FontWeight.w700,
-                              fontSize: 12,
-                            ),
-                          ),
-                        ),
-                        DataColumn(
-                          label: Text(
-                            'Qty',
-                            style: TextStyle(
-                              fontWeight: FontWeight.w700,
-                              fontSize: 12,
-                            ),
-                          ),
-                          numeric: true,
-                        ),
-                        DataColumn(
-                          label: Text(
-                            'Price',
-                            style: TextStyle(
-                              fontWeight: FontWeight.w700,
-                              fontSize: 12,
-                            ),
-                          ),
-                          numeric: true,
-                        ),
-                        DataColumn(
-                          label: Text(
-                            'Total',
-                            style: TextStyle(
-                              fontWeight: FontWeight.w700,
-                              fontSize: 12,
-                            ),
-                          ),
-                          numeric: true,
-                        ),
-                      ],
-                      rows: mat.items
-                          .map(
-                            (it) => DataRow(
-                              cells: [
-                                DataCell(
-                                  Text(
-                                    it.name,
-                                    style: const TextStyle(fontSize: 12),
-                                  ),
-                                ),
-                                DataCell(
-                                  Text(
-                                    '${it.quantity}',
-                                    style: const TextStyle(fontSize: 12),
-                                  ),
-                                ),
-                                DataCell(
-                                  Text(
-                                    '₱${it.price.toCurrency()}',
-                                    style: const TextStyle(fontSize: 12),
-                                  ),
-                                ),
-                                DataCell(
-                                  Text(
-                                    '₱${it.subtotal.toCurrency()}',
-                                    style: const TextStyle(
-                                      fontSize: 12,
-                                      fontWeight: FontWeight.w700,
-                                      color: AppColors.burgundy,
-                                    ),
-                                  ),
-                                ),
-                              ],
-                            ),
-                          )
-                          .toList(),
+                  ],
+                ),
+                Column(
+                  children: [
+                    Text('Overall expense', style: theme.textTheme.labelSmall),
+                    const SizedBox(height: 2),
+                    MoneyText(
+                      mat.totalExpense,
+                      style: theme.textTheme.titleMedium?.copyWith(
+                        color: AppColors.burgundy,
+                      ),
                     ),
-                  ),
-                ],
+                  ],
+                ),
               ],
             ),
           ),
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(ctx),
-            child: const Text('Close'),
-          ),
-          FilledButton.tonalIcon(
-            onPressed: () {
-              Navigator.pop(ctx);
-              _editMaterial(mat);
-            },
-            icon: const Icon(Icons.edit, size: 14),
-            label: const Text('Edit'),
-          ),
+          if (mat.items.isNotEmpty) ...[
+            const SizedBox(height: AppSpacing.md),
+            Text(
+              'Products breakdown',
+              style: theme.textTheme.titleSmall,
+            ),
+            const SizedBox(height: AppSpacing.xs),
+            SingleChildScrollView(
+              scrollDirection: Axis.horizontal,
+              child: DataTable(
+                headingRowHeight: 36,
+                dataRowMinHeight: 36,
+                dataRowMaxHeight: 44,
+                columns: [
+                  DataColumn(
+                    label: Text('Product', style: theme.textTheme.labelMedium),
+                  ),
+                  DataColumn(
+                    label: Text('Qty', style: theme.textTheme.labelMedium),
+                    numeric: true,
+                  ),
+                  DataColumn(
+                    label: Text('Price', style: theme.textTheme.labelMedium),
+                    numeric: true,
+                  ),
+                  DataColumn(
+                    label: Text('Total', style: theme.textTheme.labelMedium),
+                    numeric: true,
+                  ),
+                ],
+                rows: mat.items
+                    .map(
+                      (it) => DataRow(
+                        cells: [
+                          DataCell(
+                            Text(it.name, style: theme.textTheme.bodySmall),
+                          ),
+                          DataCell(
+                            Text(
+                              '${it.quantity}',
+                              style: theme.textTheme.bodySmall,
+                            ),
+                          ),
+                          DataCell(
+                            MoneyText(it.price, style: theme.textTheme.bodySmall),
+                          ),
+                          DataCell(
+                            MoneyText(
+                              it.subtotal,
+                              style: theme.textTheme.labelMedium?.copyWith(
+                                fontWeight: FontWeight.w700,
+                                color: AppColors.burgundy,
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                    )
+                    .toList(),
+              ),
+            ),
+          ],
         ],
       ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.pop(context),
+          child: const Text('Close'),
+        ),
+        FilledButton.tonalIcon(
+          onPressed: () {
+            Navigator.pop(context);
+            _editMaterial(mat);
+          },
+          icon: const Icon(Icons.edit, size: 16),
+          label: const Text('Edit'),
+          style: FilledButton.styleFrom(
+            minimumSize: const Size(0, 48),
+          ),
+        ),
+      ],
     );
   }
 
-  void _confirmDeleteMaterial(AppData data, MaterialItem mat) {
-    showDialog(
+  Future<void> _confirmDeleteMaterial(AppData data, MaterialItem mat) async {
+    final confirmed = await showConfirmDialog(
       context: context,
-      builder: (ctx) => AlertDialog(
-        backgroundColor: Colors.white,
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
-        title: const Row(
-          children: [
-            Icon(
-              Icons.warning_amber_rounded,
-              color: Colors.redAccent,
-              size: 24,
-            ),
-            SizedBox(width: 8),
-            Text('Delete Material Record?'),
-          ],
-        ),
-        content: Text(
+      title: 'Delete material record?',
+      message:
           'Are you sure you want to delete "${mat.name}"? This action cannot be undone.',
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(ctx),
-            child: const Text(
-              'Cancel',
-              style: TextStyle(color: AppColors.muted),
-            ),
-          ),
-          FilledButton(
-            style: FilledButton.styleFrom(backgroundColor: Colors.redAccent),
-            onPressed: () {
-              data.removeMaterial(mat);
-              Navigator.pop(ctx);
-              if (mounted) {
-                setState(() {});
-                ScaffoldMessenger.of(context).showSnackBar(
-                  SnackBar(
-                    content: Text('"${mat.name}" deleted.'),
-                    backgroundColor: Colors.redAccent,
-                  ),
-                );
-              }
-            },
-            child: const Text('Delete'),
-          ),
-        ],
-      ),
+      confirmLabel: 'Delete',
+      icon: Icons.warning_amber_rounded,
+      isDanger: true,
     );
+    if (!confirmed) return;
+
+    data.removeMaterial(mat);
+    if (mounted) {
+      setState(() {});
+      AppSnackbar.showError(context, '"${mat.name}" deleted.');
+    }
   }
 
   void _openAddGenericRecord() async {
@@ -722,221 +530,261 @@ class _ModuleScreenState extends State<ModuleScreen> {
     }
   }
 
-  // Quick dialog to record installment payment on vehicle
+  // Quick bottom sheet to record installment payment on vehicle
   void _openRecordPaymentDialog(CustomerBooking booking) {
+    final formKey = GlobalKey<FormState>();
     final amountController = TextEditingController(
       text: booking.balance.toCurrency(),
     );
     String method = 'Cash';
     final noteController = TextEditingController();
 
-    showDialog(
+    showAppBottomSheet(
       context: context,
       builder: (ctx) => StatefulBuilder(
-        builder: (context, setModalState) => AlertDialog(
-          backgroundColor: Colors.white,
-          shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(16),
-          ),
-          title: Text(
-            'Record Payment - ${booking.customerName}',
-            style: const TextStyle(
-              fontWeight: FontWeight.w800,
-              fontSize: 16,
-              color: AppColors.ink,
-            ),
-          ),
-          content: SingleChildScrollView(
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text(
-                'Vehicle: ${booking.vehicleDisplay}',
-                style: const TextStyle(fontSize: 13, color: AppColors.muted),
-              ),
-              const SizedBox(height: 4),
-              Row(
-                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+        builder: (context, setModalState) {
+          final theme = Theme.of(context);
+          return SingleChildScrollView(
+            keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
+            child: Form(
+              key: formKey,
+              autovalidateMode: AutovalidateMode.onUserInteraction,
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
-                  Text(
-                    'Balance: ₱${booking.balance.toCurrency()}',
-                    style: const TextStyle(
-                      fontWeight: FontWeight.w700,
-                      color: AppColors.burgundy,
-                      fontSize: 14,
-                    ),
-                  ),
-                  Text(
-                    'Total: ₱${booking.totalAmount.toCurrency()}',
-                    style: const TextStyle(
-                      fontSize: 12,
-                      color: AppColors.muted,
-                    ),
-                  ),
-                ],
-              ),
-              const SizedBox(height: 16),
-              TextFormField(
-                controller: amountController,
-                keyboardType: const TextInputType.numberWithOptions(
-                  decimal: true,
-                ),
-                decoration: const InputDecoration(
-                  labelText: 'Payment Amount (₱) *',
-                  prefixIcon: Icon(Icons.attach_money, size: 20),
-                ),
-              ),
-              const SizedBox(height: 12),
-              const Text(
-                'Payment Method',
-                style: TextStyle(fontWeight: FontWeight.w700, fontSize: 13),
-              ),
-              const SizedBox(height: 6),
-              DropdownButtonFormField<String>(
-                initialValue: method,
-                decoration: const InputDecoration(
-                  contentPadding: EdgeInsets.symmetric(
-                    horizontal: 12,
-                    vertical: 12,
-                  ),
-                ),
-                items: ['Cash', 'GCash', 'Maya', 'Bank Transfer']
-                    .map((m) => DropdownMenuItem(value: m, child: Text(m)))
-                    .toList(),
-                onChanged: (val) {
-                  if (val != null) setModalState(() => method = val);
-                },
-              ),
-              const SizedBox(height: 12),
-              const Text(
-                'Note / Remarks',
-                style: TextStyle(fontWeight: FontWeight.w700, fontSize: 13),
-              ),
-              const SizedBox(height: 6),
-              TextField(
-                controller: noteController,
-                decoration: const InputDecoration(
-                  hintText: 'e.g. Partial downpayment',
-                ),
-              ),
-            ],
-          ),
-        ),
-        actions: [
-          TextButton(
-              onPressed: () => Navigator.pop(ctx),
-              child: const Text('Cancel'),
-            ),
-            FilledButton(
-              onPressed: () {
-                final pay =
-                    double.tryParse(
-                      amountController.text.trim().replaceAll(',', ''),
-                    ) ??
-                    0.0;
-                if (pay > booking.balance) {
-                  ScaffoldMessenger.of(context).showSnackBar(
-                    const SnackBar(
-                      content: Text('Cannot record payment: Amount exceeds the remaining balance.'),
-                      backgroundColor: Colors.redAccent,
-                    ),
-                  );
-                  return;
-                }
-                if (pay > 0) {
-                  AppData.instance.recordAdditionalPayment(
-                    bookingId: booking.id,
-                    paymentAmount: pay,
-                    method: method,
-                    note: noteController.text.trim(),
-                  );
-                  Navigator.pop(ctx);
-                  setState(() {});
-                  ScaffoldMessenger.of(context).showSnackBar(
-                    SnackBar(
-                      content: Text(
-                        '₱${pay.toCurrency()} payment recorded for ${booking.customerName}! Remaining balance: ₱${booking.balance.toCurrency()}',
+                Row(
+                  children: [
+                    Expanded(
+                      child: Text(
+                        'Record payment',
+                        style: theme.textTheme.titleLarge,
                       ),
-                      backgroundColor: AppColors.success,
                     ),
-                  );
-                }
-              },
-              style: FilledButton.styleFrom(
-                backgroundColor: AppColors.burgundy,
-              ),
-              child: const Text('Save Payment'),
+                    IconButton(
+                      tooltip: 'Close',
+                      icon: const Icon(Icons.close_rounded),
+                      onPressed: () => Navigator.pop(ctx),
+                    ),
+                  ],
+                ),
+                Text(
+                  '${booking.customerName} • ${booking.vehicleDisplay}',
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: theme.textTheme.bodySmall,
+                ),
+                const SizedBox(height: AppSpacing.md),
+                Text(
+                  'BALANCE REMAINING',
+                  style: theme.textTheme.labelSmall?.copyWith(
+                    letterSpacing: 0.8,
+                  ),
+                ),
+                const SizedBox(height: 2),
+                MoneyText(
+                  booking.balance,
+                  style: theme.textTheme.displayMedium?.copyWith(
+                    color: AppColors.burgundy,
+                  ),
+                ),
+                const SizedBox(height: AppSpacing.lg),
+                TextFormField(
+                  controller: amountController,
+                  keyboardType: const TextInputType.numberWithOptions(
+                    decimal: true,
+                  ),
+                  textInputAction: TextInputAction.next,
+                  inputFormatters: AppFormatters.decimalMoney(),
+                  decoration: const InputDecoration(
+                    labelText: 'Amount (₱) *',
+                    prefixIcon: Icon(Icons.account_balance_wallet_outlined),
+                  ),
+                  validator: (v) => AppValidators.moneyAmount(
+                    v,
+                    label: 'Payment amount',
+                    maxAllowed: booking.balance,
+                    maxErrorMessage:
+                        'Payment cannot exceed the remaining balance.',
+                  ),
+                ),
+                const SizedBox(height: AppSpacing.md),
+                Row(
+                  children: [
+                    Expanded(
+                      child: OutlinedButton(
+                        onPressed: () => setModalState(
+                          () => amountController.text =
+                              (booking.balance / 2).toCurrency(),
+                        ),
+                        child: const Text('Half'),
+                      ),
+                    ),
+                    const SizedBox(width: AppSpacing.sm),
+                    Expanded(
+                      child: FilledButton.tonal(
+                        onPressed: () => setModalState(
+                          () => amountController.text =
+                              booking.balance.toCurrency(),
+                        ),
+                        style: FilledButton.styleFrom(
+                          backgroundColor: AppColors.softBurgundy,
+                          foregroundColor: AppColors.burgundyDark,
+                        ),
+                        child: const Text('Full balance'),
+                      ),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: AppSpacing.md),
+                DropdownButtonFormField<String>(
+                  initialValue: method,
+                  decoration: const InputDecoration(
+                    labelText: 'Payment method',
+                    prefixIcon: Icon(Icons.payments_outlined),
+                  ),
+                  items: ['Cash', 'GCash', 'Maya', 'Bank Transfer']
+                      .map((m) => DropdownMenuItem(value: m, child: Text(m)))
+                      .toList(),
+                  onChanged: (val) {
+                    if (val != null) setModalState(() => method = val);
+                  },
+                ),
+                const SizedBox(height: AppSpacing.md),
+                TextFormField(
+                  controller: noteController,
+                  maxLength: 200,
+                  textInputAction: TextInputAction.done,
+                  decoration: const InputDecoration(
+                    labelText: 'Note / Remarks',
+                    hintText: 'e.g. Partial downpayment',
+                  ),
+                  validator: (v) => AppValidators.optionalText(
+                    v,
+                    maxLength: 200,
+                    label: 'Note',
+                  ),
+                ),
+                const SizedBox(height: AppSpacing.lg),
+                FilledButton(
+                  onPressed: () {
+                    if (!(formKey.currentState?.validate() ?? false)) {
+                      return;
+                    }
+                    final pay =
+                        double.tryParse(
+                          amountController.text.trim().replaceAll(',', ''),
+                        ) ??
+                        0.0;
+                    if (pay > 0) {
+                      AppData.instance.recordAdditionalPayment(
+                        bookingId: booking.id,
+                        paymentAmount: pay,
+                        method: method,
+                        note: noteController.text.trim(),
+                      );
+                      Navigator.pop(ctx);
+                      setState(() {});
+                      AppSnackbar.showSuccess(
+                        context,
+                        '₱${pay.toCurrency()} payment recorded for ${booking.customerName}. Remaining balance: ₱${booking.balance.toCurrency()}',
+                      );
+                    }
+                  },
+                  child: const Text('Confirm payment'),
+                ),
+                const SizedBox(height: AppSpacing.sm),
+                Text(
+                  'Payment cannot exceed the remaining balance.',
+                  textAlign: TextAlign.center,
+                  style: theme.textTheme.bodySmall,
+                ),
+              ],
             ),
-          ],
-        ),
+            ),
+          );
+        },
       ),
     );
   }
 
   void _viewPhoto(String path) {
-    showDialog(
+    showAppDialog<void>(
       context: context,
-      builder: (ctx) => Dialog(
-        backgroundColor: Colors.transparent,
-        child: Stack(
-          alignment: Alignment.topRight,
-          children: [
-            ClipRRect(
-              borderRadius: BorderRadius.circular(12),
-              child: Image.file(
+      title: 'Receipt photo',
+      icon: Icons.receipt_long_outlined,
+      content: (ctx) => ClipRRect(
+        borderRadius: BorderRadius.circular(AppRadius.r16),
+        child: kIsWeb
+            ? Container(
+                color: AppColors.neutralBg,
+                padding: const EdgeInsets.all(AppSpacing.xxl),
+                child: const Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Icon(
+                      Icons.receipt_long_outlined,
+                      size: 48,
+                      color: AppColors.mutedWarm,
+                    ),
+                    SizedBox(height: AppSpacing.sm),
+                    Text('Receipt preview unavailable on web'),
+                  ],
+                ),
+              )
+            : Image.file(
                 File(path),
                 fit: BoxFit.contain,
                 errorBuilder: (context, error, stackTrace) => Container(
-                  color: Colors.white,
-                  padding: const EdgeInsets.all(24),
+                  color: AppColors.neutralBg,
+                  padding: const EdgeInsets.all(AppSpacing.xxl),
                   child: const Text('Unable to load photo file.'),
                 ),
               ),
-            ),
-            IconButton(
-              icon: const CircleAvatar(
-                backgroundColor: Colors.black54,
-                child: Icon(Icons.close, color: Colors.white, size: 20),
-              ),
-              onPressed: () => Navigator.pop(ctx),
-            ),
-          ],
-        ),
       ),
+      actions: [
+        FilledButton(
+          onPressed: () => Navigator.pop(context),
+          child: const Text('Close'),
+        ),
+      ],
     );
   }
 
   @override
   Widget build(BuildContext context) {
-    final body = _buildBody();
+    final isWide = MediaQuery.sizeOf(context).width >= 900;
+    final body = PageContainer(child: _buildBody());
 
     if (widget.embedded) {
       return body;
     }
 
     return Scaffold(
-      backgroundColor: AppColors.paper,
-      drawer: TmdsDrawer(
-        currentRoute:
-            (widget.module == AppModule.customers &&
-                widget.initialFilter == 'Archived')
-            ? 'Archives'
-            : title,
-      ),
+      backgroundColor: AppColors.background,
+      drawer: isWide
+          ? null
+          : TmdsDrawer(
+              currentRoute:
+                  (widget.module == AppModule.customers &&
+                      widget.initialFilter == 'Archived')
+                  ? 'Archives'
+                  : title,
+            ),
       appBar: AppBar(
-        leading: Builder(
-          builder: (context) => IconButton(
-            icon: const Icon(Icons.menu, color: AppColors.ink),
-            onPressed: () => Scaffold.of(context).openDrawer(),
-          ),
-        ),
+        automaticallyImplyLeading: !isWide,
+        leading: isWide
+            ? null
+            : Builder(
+                builder: (context) => IconButton(
+                  icon: const Icon(Icons.menu, color: AppColors.inkWarm),
+                  tooltip: 'Open menu',
+                  onPressed: () => Scaffold.of(context).openDrawer(),
+                ),
+              ),
         title: Text(
           title,
-          style: const TextStyle(
-            color: AppColors.ink,
-            fontWeight: FontWeight.w800,
-          ),
+          style: Theme.of(context).textTheme.titleLarge,
         ),
         actions: [
           if (widget.module == AppModule.customers ||
@@ -953,12 +801,10 @@ class _ModuleScreenState extends State<ModuleScreen> {
               widget.module == AppModule.materials)
           ? FloatingActionButton.extended(
               onPressed: _openAddGenericRecord,
-              backgroundColor: AppColors.burgundy,
-              foregroundColor: Colors.white,
               icon: const Icon(Icons.add),
               label: Text(switch (widget.module) {
-                AppModule.employees => 'Add Employee',
-                AppModule.materials => 'Add Material Record',
+                AppModule.employees => 'Add employee',
+                AppModule.materials => 'Add material record',
                 _ => 'Add',
               }),
             )
@@ -972,6 +818,18 @@ class _ModuleScreenState extends State<ModuleScreen> {
       listenable: AppData.instance,
       builder: (context, _) {
         final data = AppData.instance;
+        if (data.isLoading) {
+          return ListView(
+            padding: const EdgeInsets.all(AppSpacing.xl),
+            children: const [
+              SkeletonCard(height: 110, lines: 2),
+              SizedBox(height: AppSpacing.md),
+              SkeletonCard(height: 140, lines: 3),
+              SizedBox(height: AppSpacing.md),
+              SkeletonCard(height: 140, lines: 3),
+            ],
+          );
+        }
         if (widget.module == AppModule.customers ||
             widget.module == AppModule.services) {
           return _buildCustomersAndServicesView(data);
@@ -992,6 +850,19 @@ class _ModuleScreenState extends State<ModuleScreen> {
   Widget _buildCustomersAndServicesView(AppData data) {
     final query = searchController.text.trim().toLowerCase();
     final sourceList = data.activeBookings;
+    final pendingCount =
+        sourceList.where((b) => b.serviceStatus == 'Pending').length;
+    final inProgressCount = sourceList
+        .where(
+          (b) =>
+              b.serviceStatus == 'In Progress' ||
+              b.serviceStatus == 'In-Progress' ||
+              b.serviceStatus == 'Working',
+        )
+        .length;
+    final completedCount =
+        sourceList.where((b) => b.serviceStatus == 'Completed').length;
+
     final items = sourceList.where((booking) {
       final matchesSearch =
           booking.customerName.toLowerCase().contains(query) ||
@@ -1015,303 +886,302 @@ class _ModuleScreenState extends State<ModuleScreen> {
       return matchesSearch && matchesFilter;
     }).toList();
 
+    final theme = Theme.of(context);
+
     return Column(
       children: [
         Padding(
-          padding: const EdgeInsets.fromLTRB(16, 12, 16, 8),
-          child: TextField(
+          padding: const EdgeInsets.fromLTRB(
+            AppSpacing.xl,
+            AppSpacing.md,
+            AppSpacing.xl,
+            AppSpacing.sm,
+          ),
+          child: AppSearchBar(
             controller: searchController,
-            decoration: InputDecoration(
-              hintText: 'Search customer, vehicle, service...',
-              prefixIcon: const Icon(Icons.search),
-              suffixIcon: searchController.text.isNotEmpty
-                  ? IconButton(
-                      icon: const Icon(Icons.clear),
-                      onPressed: () {
-                        searchController.clear();
-                        setState(() {});
-                      },
-                    )
-                  : null,
-            ),
+            hintText: 'Search customer, vehicle, service',
             onChanged: (_) => setState(() {}),
           ),
         ),
-        SizedBox(
-          width: double.infinity,
-          child: SingleChildScrollView(
-            scrollDirection: Axis.horizontal,
-            physics: const BouncingScrollPhysics(),
-            padding: const EdgeInsets.symmetric(horizontal: 16),
-            child: Row(
-              children: [
-                _buildFilterChip('All'),
-                const SizedBox(width: 8),
-                _buildFilterChip('Pending'),
-                const SizedBox(width: 8),
-                _buildFilterChip('In Progress'),
-                const SizedBox(width: 8),
-                _buildFilterChip('Completed'),
-              ],
+        AppFilterChips<String>(
+          padding: const EdgeInsets.symmetric(horizontal: AppSpacing.xl),
+          selected: _selectedFilter,
+          onSelected: (val) => setState(() => _selectedFilter = val),
+          items: [
+            AppFilterChipItem(
+              value: 'All',
+              label: 'All',
+              count: sourceList.length,
             ),
-          ),
+            AppFilterChipItem(
+              value: 'Pending',
+              label: 'Pending',
+              count: pendingCount,
+            ),
+            AppFilterChipItem(
+              value: 'In Progress',
+              label: 'In Progress',
+              count: inProgressCount,
+            ),
+            AppFilterChipItem(
+              value: 'Completed',
+              label: 'Completed',
+              count: completedCount,
+            ),
+          ],
         ),
-        const SizedBox(height: 8),
+        const SizedBox(height: AppSpacing.sm),
         Expanded(
           child: items.isEmpty
-              ? const SizedBox.shrink()
+              ? const EmptyState(
+                  icon: Icons.directions_car_outlined,
+                  title: 'No bookings found',
+                  hint: 'Try a different search or filter, or tap + to add a booking.',
+                )
               : ListView.separated(
-                  padding: const EdgeInsets.fromLTRB(16, 8, 16, 80),
+                  padding: const EdgeInsets.fromLTRB(
+                    AppSpacing.xl,
+                    AppSpacing.sm,
+                    AppSpacing.xl,
+                    100,
+                  ),
                   itemCount: items.length,
-                  separatorBuilder: (_, index) => const SizedBox(height: 10),
+                  separatorBuilder: (_, index) =>
+                      const SizedBox(height: AppSpacing.md),
                   itemBuilder: (context, index) {
                     final booking = items[index];
-                    return Card(
-                      elevation: 0,
-                      shape: RoundedRectangleBorder(
-                        borderRadius: BorderRadius.circular(12),
-                        side: const BorderSide(color: AppColors.border),
-                      ),
-                      child: InkWell(
-                        borderRadius: BorderRadius.circular(12),
-                        onTap: () => _openServiceDetails(booking),
-                        child: Padding(
-                          padding: const EdgeInsets.all(14),
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
+                    return AppCard(
+                      onTap: () => _openServiceDetails(booking),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Row(
                             children: [
-                              Row(
-                                children: [
-                                  Expanded(
-                                    child: Text(
-                                      booking.customerName,
-                                      style: const TextStyle(
-                                        fontWeight: FontWeight.w800,
-                                        fontSize: 16,
-                                        color: AppColors.ink,
-                                      ),
-                                    ),
-                                  ),
-                                  StatusBadge(booking.serviceStatus),
-                                  const SizedBox(width: 4),
-                                  PopupMenuButton<String>(
-                                    padding: EdgeInsets.zero,
-                                    icon: const Icon(
-                                      Icons.more_vert,
-                                      size: 20,
-                                      color: AppColors.muted,
-                                    ),
-                                    onSelected: (action) {
-                                      if (action == 'view') {
-                                        _openServiceDetails(booking);
-                                      } else if (action == 'edit') {
-                                        _editCustomerBooking(booking);
-                                      } else if (action == 'delete') {
-                                        _confirmDeleteCustomerBooking(booking);
-                                      }
-                                    },
-                                    itemBuilder: (_) => const [
-                                      PopupMenuItem(
-                                        value: 'view',
-                                        child: Row(
-                                          children: [
-                                            Icon(
-                                              Icons.visibility_outlined,
-                                              size: 18,
-                                              color: AppColors.ink,
-                                            ),
-                                            SizedBox(width: 8),
-                                            Text('View Details'),
-                                          ],
-                                        ),
-                                      ),
-                                      PopupMenuItem(
-                                        value: 'edit',
-                                        child: Row(
-                                          children: [
-                                            Icon(
-                                              Icons.edit_outlined,
-                                              size: 18,
-                                              color: AppColors.ink,
-                                            ),
-                                            SizedBox(width: 8),
-                                            Text('Edit Booking'),
-                                          ],
-                                        ),
-                                      ),
-                                      PopupMenuItem(
-                                        value: 'delete',
-                                        child: Row(
-                                          children: [
-                                            Icon(
-                                              Icons.delete_outline,
-                                              size: 18,
-                                              color: Colors.redAccent,
-                                            ),
-                                            SizedBox(width: 8),
-                                            Text(
-                                              'Delete',
-                                              style: TextStyle(
-                                                color: Colors.redAccent,
-                                              ),
-                                            ),
-                                          ],
-                                        ),
-                                      ),
-                                    ],
-                                  ),
-                                ],
+                              Expanded(
+                                child: Text(
+                                  booking.customerName,
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: theme.textTheme.titleMedium,
+                                ),
                               ),
-                              const SizedBox(height: 4),
-                              Row(
-                                children: [
-                                  const Icon(
-                                    Icons.directions_car_outlined,
-                                    size: 15,
-                                    color: AppColors.muted,
-                                  ),
-                                  const SizedBox(width: 6),
-                                  Expanded(
-                                    child: Text(
-                                      '${booking.vehicleDisplay} • ${_formatDate(booking.createdAt)}',
-                                      style: const TextStyle(
-                                        fontSize: 12,
-                                        color: AppColors.muted,
-                                      ),
-                                      overflow: TextOverflow.ellipsis,
-                                    ),
-                                  ),
-                                  Text(
-                                    '₱${booking.totalAmount.toCurrency()}',
-                                    style: const TextStyle(
-                                      fontWeight: FontWeight.w800,
-                                      color: AppColors.burgundy,
-                                      fontSize: 15,
-                                    ),
-                                  ),
-                                ],
-                              ),
-                              const Divider(height: 18),
-                              Wrap(
-                                spacing: 6,
-                                runSpacing: 4,
-                                children: booking.services
-                                    .map(
-                                      (service) => Chip(
-                                        label: Text(
-                                          '${service.name} (${service.assignedEmployee.isNotEmpty ? service.assignedEmployee : "Unassigned"})',
-                                          style: const TextStyle(fontSize: 11),
+                              const SizedBox(width: 8),
+                              StatusBadge(booking.serviceStatus),
+                              PopupMenuButton<String>(
+                                padding: EdgeInsets.zero,
+                                tooltip: 'Booking options',
+                                icon: const Icon(
+                                  Icons.more_vert,
+                                  size: 20,
+                                  color: AppColors.mutedWarm,
+                                ),
+                                onSelected: (action) {
+                                  if (action == 'view') {
+                                    _openServiceDetails(booking);
+                                  } else if (action == 'edit') {
+                                    _editCustomerBooking(booking);
+                                  } else if (action == 'delete') {
+                                    _confirmDeleteCustomerBooking(booking);
+                                  }
+                                },
+                                itemBuilder: (_) => const [
+                                  PopupMenuItem(
+                                    value: 'view',
+                                    child: Row(
+                                      children: [
+                                        Icon(
+                                          Icons.visibility_outlined,
+                                          size: 18,
+                                          color: AppColors.inkWarm,
                                         ),
-                                        padding: EdgeInsets.zero,
-                                        visualDensity: VisualDensity.compact,
-                                        backgroundColor: AppColors.paper,
-                                        side: const BorderSide(
-                                          color: AppColors.border,
-                                        ),
-                                      ),
-                                    )
-                                    .toList(),
-                              ),
-                              const SizedBox(height: 8),
-                              Row(
-                                children: [
-                                  Text(
-                                    'Paid: ₱${booking.actualAmountPaid.toCurrency()} • Bal: ₱${booking.balance.toCurrency()}',
-                                    style: TextStyle(
-                                      fontSize: 12,
-                                      fontWeight: FontWeight.w700,
-                                      color: booking.balance <= 0
-                                          ? AppColors.success
-                                          : AppColors.burgundy,
+                                        SizedBox(width: 8),
+                                        Text('View details'),
+                                      ],
                                     ),
                                   ),
-                                  const Spacer(),
-                                  if (booking.serviceStatus == 'Working') ...[
-                                    FilledButton.tonalIcon(
-                                      onPressed: () =>
-                                          _changeCustomerServiceStatus(
-                                            booking,
-                                            'Completed',
+                                  PopupMenuItem(
+                                    value: 'edit',
+                                    child: Row(
+                                      children: [
+                                        Icon(
+                                          Icons.edit_outlined,
+                                          size: 18,
+                                          color: AppColors.inkWarm,
+                                        ),
+                                        SizedBox(width: 8),
+                                        Text('Edit booking'),
+                                      ],
+                                    ),
+                                  ),
+                                  PopupMenuItem(
+                                    value: 'delete',
+                                    child: Row(
+                                      children: [
+                                        Icon(
+                                          Icons.delete_outline,
+                                          size: 18,
+                                          color: AppColors.danger,
+                                        ),
+                                        SizedBox(width: 8),
+                                        Text(
+                                          'Delete',
+                                          style: TextStyle(
+                                            color: AppColors.danger,
                                           ),
-                                      icon: const Icon(
-                                        Icons.check_circle_outline,
-                                        size: 14,
-                                      ),
-                                      label: const Text(
-                                        'Complete',
-                                        style: TextStyle(
-                                          fontSize: 11,
-                                          fontWeight: FontWeight.w700,
                                         ),
-                                      ),
-                                      style: FilledButton.styleFrom(
-                                        visualDensity: VisualDensity.compact,
-                                        padding: const EdgeInsets.symmetric(
-                                          horizontal: 10,
-                                          vertical: 0,
-                                        ),
-                                        minimumSize: const Size(0, 30),
-                                      ),
+                                      ],
                                     ),
-                                  ] else if (booking.serviceStatus == 'Completed' && booking.paymentStatus == 'Paid') ...[
-                                    OutlinedButton.icon(
-                                      onPressed: () =>
-                                          _archiveCustomerBooking(booking),
-                                      icon: const Icon(
-                                        Icons.archive_outlined,
-                                        size: 14,
-                                      ),
-                                      label: const Text(
-                                        'Archive',
-                                        style: TextStyle(
-                                          fontSize: 11,
-                                          fontWeight: FontWeight.w700,
-                                        ),
-                                      ),
-                                      style: OutlinedButton.styleFrom(
-                                        foregroundColor: AppColors.muted,
-                                        visualDensity: VisualDensity.compact,
-                                        padding: const EdgeInsets.symmetric(
-                                          horizontal: 10,
-                                          vertical: 0,
-                                        ),
-                                        minimumSize: const Size(0, 30),
-                                      ),
-                                    ),
-                                  ],
+                                  ),
                                 ],
                               ),
                             ],
                           ),
-                        ),
+                          const SizedBox(height: 4),
+                          Row(
+                            children: [
+                              const Icon(
+                                Icons.directions_car_outlined,
+                                size: 15,
+                                color: AppColors.mutedWarm,
+                              ),
+                              const SizedBox(width: 6),
+                              Expanded(
+                                child: Text(
+                                  booking.vehicleDisplay,
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: theme.textTheme.bodySmall,
+                                ),
+                              ),
+                            ],
+                          ),
+                          const SizedBox(height: 2),
+                          Text(
+                            _formatDate(booking.createdAt),
+                            style: theme.textTheme.bodySmall,
+                          ),
+                          const SizedBox(height: 10),
+                          Row(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Expanded(
+                                child: Wrap(
+                                  spacing: 6,
+                                  runSpacing: 4,
+                                  children: booking.services
+                                      .map(
+                                        (service) => Chip(
+                                          label: Text(
+                                            '${service.name} (${service.assignedEmployee.isNotEmpty ? service.assignedEmployee : "Unassigned"})',
+                                            style: theme.textTheme.labelSmall,
+                                          ),
+                                          padding: EdgeInsets.zero,
+                                          visualDensity: VisualDensity.compact,
+                                          backgroundColor: AppColors.background,
+                                          side: const BorderSide(
+                                            color: AppColors.border,
+                                          ),
+                                        ),
+                                      )
+                                      .toList(),
+                                ),
+                              ),
+                              const SizedBox(width: 12),
+                              MoneyText(
+                                booking.totalAmount,
+                                style: theme.textTheme.titleLarge?.copyWith(
+                                  color: AppColors.burgundy,
+                                ),
+                              ),
+                            ],
+                          ),
+                          const SizedBox(height: 12),
+                          ProgressBarPaid(
+                            value: booking.totalAmount > 0
+                                ? booking.actualAmountPaid / booking.totalAmount
+                                : 0,
+                          ),
+                          const SizedBox(height: 10),
+                          Row(
+                            children: [
+                              Expanded(
+                                child: Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    Text('Paid', style: theme.textTheme.labelSmall),
+                                    MoneyText(
+                                      booking.actualAmountPaid,
+                                      style: theme.textTheme.titleSmall,
+                                    ),
+                                  ],
+                                ),
+                              ),
+                              Expanded(
+                                child: Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    Text('Balance', style: theme.textTheme.labelSmall),
+                                    MoneyText(
+                                      booking.balance,
+                                      style: theme.textTheme.titleSmall?.copyWith(
+                                        color: booking.balance <= 0
+                                            ? AppColors.successText
+                                            : AppColors.burgundy,
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              ),
+                              if (booking.serviceStatus == 'Working') ...[
+                                FilledButton.tonalIcon(
+                                  onPressed: () =>
+                                      _changeCustomerServiceStatus(
+                                        booking,
+                                        'Completed',
+                                      ),
+                                  icon: const Icon(
+                                    Icons.check_circle_outline,
+                                    size: 16,
+                                  ),
+                                  label: const Text('Complete'),
+                                  style: FilledButton.styleFrom(
+                                    minimumSize: const Size(0, 48),
+                                    padding: const EdgeInsets.symmetric(
+                                      horizontal: AppSpacing.md,
+                                    ),
+                                  ),
+                                ),
+                              ] else if (booking.serviceStatus == 'Completed' &&
+                                  booking.paymentStatus == 'Paid') ...[
+                                OutlinedButton.icon(
+                                  onPressed: () =>
+                                      _archiveCustomerBooking(booking),
+                                  icon: const Icon(
+                                    Icons.archive_outlined,
+                                    size: 16,
+                                  ),
+                                  label: const Text('Archive'),
+                                  style: OutlinedButton.styleFrom(
+                                    foregroundColor: AppColors.mutedWarm,
+                                    side: const BorderSide(
+                                      color: AppColors.border,
+                                    ),
+                                    minimumSize: const Size(0, 48),
+                                    padding: const EdgeInsets.symmetric(
+                                      horizontal: AppSpacing.md,
+                                    ),
+                                  ),
+                                ),
+                              ],
+                            ],
+                          ),
+                        ],
                       ),
                     );
                   },
                 ),
         ),
       ],
-    );
-  }
-
-  Widget _buildFilterChip(String label) {
-    final isSelected = _selectedFilter == label;
-    return ChoiceChip(
-      label: Text(label),
-      selected: isSelected,
-      onSelected: (_) => setState(() => _selectedFilter = label),
-      selectedColor: AppColors.burgundyLight,
-      labelStyle: TextStyle(
-        color: isSelected ? AppColors.burgundy : AppColors.ink,
-        fontSize: 12,
-        fontWeight: isSelected ? FontWeight.w700 : FontWeight.w500,
-      ),
-      backgroundColor: Colors.white,
-      shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(20),
-        side: BorderSide(
-          color: isSelected ? AppColors.burgundy : AppColors.border,
-        ),
-      ),
     );
   }
 
@@ -1325,260 +1195,261 @@ class _ModuleScreenState extends State<ModuleScreen> {
       return true;
     }).toList();
 
+    final collected = filtered.fold<double>(
+      0,
+      (sum, b) => sum + b.actualAmountPaid,
+    );
+    final balanceDue = filtered.fold<double>(
+      0,
+      (sum, b) => sum + b.balance,
+    );
+    final theme = Theme.of(context);
+
     return Column(
       children: [
         Padding(
-          padding: const EdgeInsets.symmetric(vertical: 8),
-          child: SizedBox(
-            width: double.infinity,
-            child: SingleChildScrollView(
-              scrollDirection: Axis.horizontal,
-              physics: const BouncingScrollPhysics(),
-              padding: const EdgeInsets.symmetric(horizontal: 16),
-              child: Row(
-                children: [
-                  _buildPaymentFilterChip('All'),
-                  const SizedBox(width: 8),
-                  _buildPaymentFilterChip('Paid'),
-                  const SizedBox(width: 8),
-                  _buildPaymentFilterChip('Partial'),
-                  const SizedBox(width: 8),
-                  _buildPaymentFilterChip('Unpaid'),
-                ],
+          padding: const EdgeInsets.fromLTRB(
+            AppSpacing.xl,
+            AppSpacing.md,
+            AppSpacing.xl,
+            AppSpacing.xs,
+          ),
+          child: Row(
+            children: [
+              Expanded(
+                child: AppCard(
+                  color: AppColors.burgundy,
+                  borderColor: Colors.transparent,
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        'Collected',
+                        style: theme.textTheme.labelMedium?.copyWith(
+                          color: Colors.white70,
+                        ),
+                      ),
+                      const SizedBox(height: 4),
+                      FittedBox(
+                        fit: BoxFit.scaleDown,
+                        alignment: Alignment.centerLeft,
+                        child: MoneyText(
+                          collected,
+                          style: theme.textTheme.titleLarge?.copyWith(
+                            color: Colors.white,
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
               ),
-            ),
+              const SizedBox(width: 12),
+              Expanded(
+                child: AppCard(
+                  color: AppColors.cream,
+                  borderColor: AppColors.border,
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        'Balance due',
+                        style: theme.textTheme.labelMedium,
+                      ),
+                      const SizedBox(height: 4),
+                      FittedBox(
+                        fit: BoxFit.scaleDown,
+                        alignment: Alignment.centerLeft,
+                        child: MoneyText(
+                          balanceDue,
+                          style: theme.textTheme.titleLarge,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
+        Padding(
+          padding: const EdgeInsets.symmetric(vertical: AppSpacing.sm),
+          child: AppFilterChips<String>(
+            padding: const EdgeInsets.symmetric(horizontal: AppSpacing.xl),
+            selected: _paymentFilter,
+            onSelected: (val) => setState(() => _paymentFilter = val),
+            items: const [
+              AppFilterChipItem(value: 'All', label: 'All'),
+              AppFilterChipItem(value: 'Paid', label: 'Paid'),
+              AppFilterChipItem(value: 'Partial', label: 'Partial'),
+              AppFilterChipItem(value: 'Unpaid', label: 'Unpaid'),
+            ],
           ),
         ),
         Expanded(
           child: filtered.isEmpty
-              ? const Center(child: Text('No payments found'))
+              ? const EmptyState(
+                  icon: Icons.payments_outlined,
+                  title: 'No payments found',
+                  hint: 'No bookings match the selected payment filter.',
+                )
               : ListView.separated(
-                  padding: const EdgeInsets.fromLTRB(16, 8, 16, 80),
+                  padding: const EdgeInsets.fromLTRB(
+                    AppSpacing.xl,
+                    AppSpacing.sm,
+                    AppSpacing.xl,
+                    100,
+                  ),
                   itemCount: filtered.length,
-                  separatorBuilder: (_, index) => const SizedBox(height: 10),
+                  separatorBuilder: (_, index) =>
+                      const SizedBox(height: AppSpacing.md),
                   itemBuilder: (context, index) {
                     final booking = filtered[index];
-                    return Card(
-                      elevation: 0,
-                      shape: RoundedRectangleBorder(
-                        borderRadius: BorderRadius.circular(12),
-                        side: const BorderSide(color: AppColors.border),
-                      ),
-                      child: Padding(
-                        padding: const EdgeInsets.all(14),
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Row(
-                              children: [
-                                CircleAvatar(
-                                  radius: 18,
-                                  backgroundColor:
-                                      booking.paymentStatus == 'Paid'
-                                      ? AppColors.success.withValues(
-                                          alpha: 0.15,
-                                        )
-                                      : AppColors.burgundyLight,
-                                  child: Icon(
-                                    Icons.payments_outlined,
-                                    size: 20,
-                                    color: booking.paymentStatus == 'Paid'
-                                        ? AppColors.success
-                                        : AppColors.burgundy,
-                                  ),
+                    final isPaid = booking.paymentStatus == 'Paid' ||
+                        booking.balance <= 0;
+                    return AppCard(
+                      color: isPaid ? AppColors.successBg : Colors.white,
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Row(
+                            children: [
+                              if (isPaid) ...[
+                                const Icon(
+                                  Icons.check_circle_rounded,
+                                  color: AppColors.successText,
+                                  size: 20,
                                 ),
-                                const SizedBox(width: 10),
-                                Expanded(
-                                  child: Column(
-                                    crossAxisAlignment:
-                                        CrossAxisAlignment.start,
-                                    children: [
-                                      Text(
-                                        booking.customerName,
-                                        style: const TextStyle(
-                                          fontWeight: FontWeight.w800,
-                                          fontSize: 15,
-                                        ),
-                                      ),
-                                      Text(
-                                        '${booking.vehicleDisplay} • ${_formatDate(booking.createdAt)}',
-                                        style: const TextStyle(
-                                          color: AppColors.muted,
-                                          fontSize: 12,
-                                        ),
-                                        overflow: TextOverflow.ellipsis,
-                                      ),
-                                    ],
-                                  ),
-                                ),
-                                Column(
-                                  crossAxisAlignment: CrossAxisAlignment.end,
+                                const SizedBox(width: 8),
+                              ],
+                              Expanded(
+                                child: Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
                                   children: [
-                                    StatusBadge(booking.paymentStatus),
-                                    if (booking.balance > 0)
-                                      Padding(
-                                        padding: const EdgeInsets.only(top: 4),
-                                        child: Text(
-                                          'Due: ₱${booking.balance.toCurrency()}',
-                                          style: const TextStyle(
-                                            fontSize: 11,
-                                            fontWeight: FontWeight.w800,
-                                            color: AppColors.burgundy,
-                                          ),
-                                        ),
-                                      ),
+                                    Text(
+                                      booking.customerName,
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
+                                      style: theme.textTheme.titleMedium,
+                                    ),
+                                    Text(
+                                      booking.vehicleDisplay,
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
+                                      style: theme.textTheme.bodySmall,
+                                    ),
                                   ],
                                 ),
-                              ],
-                            ),
-                            const Divider(height: 16),
-                            Row(
-                              mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                              children: [
-                                Text(
-                                  'Paid: ₱${booking.actualAmountPaid.toCurrency()} / ₱${booking.totalAmount.toCurrency()}',
-                                  style: TextStyle(
-                                    fontSize: 12,
-                                    fontWeight: FontWeight.w700,
-                                    color: booking.balance <= 0
-                                        ? AppColors.success
-                                        : AppColors.ink,
-                                  ),
+                              ),
+                              const SizedBox(width: 8),
+                              StatusBadge(booking.paymentStatus),
+                            ],
+                          ),
+                          const SizedBox(height: 12),
+                          ProgressBarPaid(
+                            value: booking.totalAmount > 0
+                                ? booking.actualAmountPaid / booking.totalAmount
+                                : 0,
+                            fillColor: isPaid
+                                ? AppColors.successText
+                                : AppColors.burgundy,
+                          ),
+                          const SizedBox(height: 12),
+                          Row(
+                            children: [
+                              Expanded(
+                                child: Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    Text('Paid', style: theme.textTheme.labelSmall),
+                                    MoneyText(
+                                      booking.actualAmountPaid,
+                                      style: theme.textTheme.titleSmall,
+                                    ),
+                                  ],
                                 ),
-                                if (booking.balance > 0)
-                                  Text(
-                                    'Bal: ₱${booking.balance.toCurrency()}',
-                                    style: const TextStyle(
-                                      fontSize: 12,
-                                      fontWeight: FontWeight.w800,
-                                      color: AppColors.burgundy,
+                              ),
+                              Expanded(
+                                child: Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    Text('Total', style: theme.textTheme.labelSmall),
+                                    MoneyText(
+                                      booking.totalAmount,
+                                      style: theme.textTheme.titleSmall,
                                     ),
-                                  ),
-                              ],
-                            ),
-                            const SizedBox(height: 10),
-                            Row(
-                              children: [
-                                if (booking.balance > 0) ...[
-                                  Expanded(
-                                    flex: 3,
-                                    child: FilledButton.tonalIcon(
-                                      onPressed: () =>
-                                          _openRecordPaymentDialog(booking),
-                                      icon: const Icon(Icons.payment, size: 14),
-                                      label: const Text(
-                                        'Record Pay',
-                                        style: TextStyle(
-                                          fontSize: 11,
-                                          fontWeight: FontWeight.w700,
-                                        ),
-                                        overflow: TextOverflow.ellipsis,
-                                      ),
-                                      style: FilledButton.styleFrom(
-                                        visualDensity: VisualDensity.compact,
-                                        padding: const EdgeInsets.symmetric(
-                                          horizontal: 6,
-                                          vertical: 0,
-                                        ),
-                                        minimumSize: const Size(0, 32),
-                                      ),
-                                    ),
-                                  ),
-                                  const SizedBox(width: 6),
-                                ],
-                                Expanded(
-                                  flex: 2,
-                                  child: OutlinedButton.icon(
-                                    onPressed: () => Navigator.push(
-                                      context,
-                                      MaterialPageRoute(
-                                        builder: (_) =>
-                                            ReceiptScreen(booking: booking),
-                                      ),
-                                    ),
-                                    icon: const Icon(
-                                      Icons.receipt_long_outlined,
-                                      size: 14,
-                                    ),
-                                    label: const Text(
-                                      'Receipt',
-                                      style: TextStyle(
-                                        fontSize: 11,
-                                        fontWeight: FontWeight.w700,
-                                      ),
-                                      overflow: TextOverflow.ellipsis,
-                                    ),
-                                    style: OutlinedButton.styleFrom(
-                                      visualDensity: VisualDensity.compact,
-                                      padding: const EdgeInsets.symmetric(
-                                        horizontal: 6,
-                                        vertical: 0,
-                                      ),
-                                      minimumSize: const Size(0, 32),
-                                    ),
-                                  ),
+                                  ],
                                 ),
-                                const SizedBox(width: 6),
-                                Expanded(
-                                  flex: 2,
-                                  child: OutlinedButton.icon(
-                                    onPressed: () =>
-                                        _confirmArchiveFromPayment(booking),
-                                    icon: const Icon(
-                                      Icons.archive_outlined,
-                                      size: 14,
-                                    ),
-                                    label: const Text(
-                                      'Archive',
-                                      style: TextStyle(
-                                        fontSize: 11,
-                                        fontWeight: FontWeight.w700,
+                              ),
+                              Expanded(
+                                child: Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    Text('Balance', style: theme.textTheme.labelSmall),
+                                    MoneyText(
+                                      booking.balance,
+                                      style: theme.textTheme.titleSmall?.copyWith(
+                                        color: isPaid
+                                            ? AppColors.successText
+                                            : AppColors.burgundy,
                                       ),
-                                      overflow: TextOverflow.ellipsis,
                                     ),
-                                    style: OutlinedButton.styleFrom(
-                                      foregroundColor: AppColors.muted,
-                                      visualDensity: VisualDensity.compact,
-                                      padding: const EdgeInsets.symmetric(
-                                        horizontal: 6,
-                                        vertical: 0,
-                                      ),
-                                      minimumSize: const Size(0, 32),
-                                    ),
-                                  ),
+                                  ],
                                 ),
-                              ],
+                              ),
+                            ],
+                          ),
+                          const SizedBox(height: 14),
+                          if (booking.balance > 0) ...[
+                            FilledButton(
+                              onPressed: () => _openRecordPaymentDialog(booking),
+                              child: const Text('Record payment'),
                             ),
+                            const SizedBox(height: AppSpacing.sm),
                           ],
-                        ),
+                          Row(
+                            children: [
+                              Expanded(
+                                child: FilledButton.tonal(
+                                  onPressed: () => Navigator.push(
+                                    context,
+                                    MaterialPageRoute(
+                                      builder: (_) =>
+                                          ReceiptScreen(booking: booking),
+                                    ),
+                                  ),
+                                  style: FilledButton.styleFrom(
+                                    backgroundColor: AppColors.softBurgundy,
+                                    foregroundColor: AppColors.burgundy,
+                                    minimumSize: const Size(0, 48),
+                                  ),
+                                  child: const Text('Receipt'),
+                                ),
+                              ),
+                              const SizedBox(width: AppSpacing.sm),
+                              Expanded(
+                                child: OutlinedButton(
+                                  onPressed: () =>
+                                      _confirmArchiveFromPayment(booking),
+                                  style: OutlinedButton.styleFrom(
+                                    foregroundColor: AppColors.inkWarm,
+                                    side: const BorderSide(
+                                      color: AppColors.border,
+                                    ),
+                                    minimumSize: const Size(0, 48),
+                                  ),
+                                  child: const Text('Archive'),
+                                ),
+                              ),
+                            ],
+                          ),
+                        ],
                       ),
                     );
                   },
                 ),
         ),
       ],
-    );
-  }
-
-  Widget _buildPaymentFilterChip(String label) {
-    final isSelected = _paymentFilter == label;
-    return ChoiceChip(
-      label: Text(label),
-      selected: isSelected,
-      onSelected: (_) => setState(() => _paymentFilter = label),
-      selectedColor: AppColors.burgundyLight,
-      labelStyle: TextStyle(
-        color: isSelected ? AppColors.burgundy : AppColors.ink,
-        fontSize: 12,
-        fontWeight: isSelected ? FontWeight.w700 : FontWeight.w500,
-      ),
-      backgroundColor: Colors.white,
-      shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(20),
-        side: BorderSide(
-          color: isSelected ? AppColors.burgundy : AppColors.border,
-        ),
-      ),
     );
   }
 
@@ -1595,7 +1466,12 @@ class _ModuleScreenState extends State<ModuleScreen> {
     return Column(
       children: [
         Padding(
-          padding: const EdgeInsets.fromLTRB(16, 12, 16, 4),
+          padding: const EdgeInsets.fromLTRB(
+            AppSpacing.xl,
+            AppSpacing.md,
+            AppSpacing.xl,
+            AppSpacing.xs,
+          ),
           child: DropdownButtonFormField<String>(
             initialValue: _employeeRoleFilter,
             decoration: const InputDecoration(
@@ -1620,12 +1496,23 @@ class _ModuleScreenState extends State<ModuleScreen> {
         ),
         Expanded(
           child: employees.isEmpty
-              ? const Center(child: Text('No employees found'))
+              ? const EmptyState(
+                  icon: Icons.badge_outlined,
+                  title: 'No employees found',
+                  hint: 'Tap "+ Add employee" to add your crew.',
+                )
               : ListView.separated(
-                  padding: const EdgeInsets.fromLTRB(16, 8, 16, 80),
+                  padding: const EdgeInsets.fromLTRB(
+                    AppSpacing.xl,
+                    AppSpacing.sm,
+                    AppSpacing.xl,
+                    100,
+                  ),
                   itemCount: employees.length,
-                  separatorBuilder: (_, index) => const SizedBox(height: 10),
+                  separatorBuilder: (_, index) =>
+                      const SizedBox(height: AppSpacing.md),
                   itemBuilder: (context, index) {
+                    final theme = Theme.of(context);
                     final emp = employees[index];
                     final activeJobs = data.getEmployeeActiveServices(emp.name);
                     final completedJobs = data.getEmployeeCompletedServices(
@@ -1640,17 +1527,13 @@ class _ModuleScreenState extends State<ModuleScreen> {
                         .getEmployeePayoutHistory(emp.name)
                         .length;
 
-                    return Card(
-                      elevation: 0,
-                      shape: RoundedRectangleBorder(
-                        borderRadius: BorderRadius.circular(12),
-                        side: const BorderSide(color: AppColors.border),
-                      ),
+                    return AppCard(
+                      padding: EdgeInsets.zero,
                       child: ExpansionTile(
                         shape: const Border(),
-                        leading: CircleAvatar(
-                          backgroundColor: AppColors.burgundyLight,
-                          child: const Icon(
+                        leading: const CircleAvatar(
+                          backgroundColor: AppColors.softBurgundy,
+                          child: Icon(
                             Icons.person,
                             color: AppColors.burgundy,
                           ),
@@ -1660,223 +1543,204 @@ class _ModuleScreenState extends State<ModuleScreen> {
                             Expanded(
                               child: Text(
                                 emp.name,
-                                style: const TextStyle(
-                                  fontWeight: FontWeight.w800,
-                                  color: AppColors.ink,
-                                ),
+                                style: theme.textTheme.titleMedium,
                                 overflow: TextOverflow.ellipsis,
                               ),
                             ),
                             if (unpaid > 0)
                               Container(
                                 padding: const EdgeInsets.symmetric(
-                                  horizontal: 8,
-                                  vertical: 4,
+                                  horizontal: AppSpacing.sm,
+                                  vertical: AppSpacing.xs,
                                 ),
                                 decoration: BoxDecoration(
-                                  color: AppColors.burgundy.withValues(
-                                    alpha: 0.1,
+                                  color: AppColors.softBurgundy,
+                                  borderRadius: BorderRadius.circular(
+                                    AppRadius.pill,
                                   ),
-                                  borderRadius: BorderRadius.circular(12),
                                 ),
                                 child: Text(
                                   'Unpaid: ₱${unpaid.toCurrency()}',
-                                  style: const TextStyle(
-                                    fontSize: 10,
-                                    fontWeight: FontWeight.w800,
+                                  style: theme.textTheme.labelSmall?.copyWith(
+                                    fontWeight: FontWeight.w700,
                                     color: AppColors.burgundy,
+                                    fontFeatures: const [
+                                      FontFeature.tabularFigures(),
+                                    ],
                                   ),
                                 ),
                               )
                             else if (totalEarnings > 0)
                               Container(
                                 padding: const EdgeInsets.symmetric(
-                                  horizontal: 8,
-                                  vertical: 4,
+                                  horizontal: AppSpacing.sm,
+                                  vertical: AppSpacing.xs,
                                 ),
                                 decoration: BoxDecoration(
-                                  color: AppColors.success.withValues(
-                                    alpha: 0.1,
+                                  color: AppColors.successBg,
+                                  borderRadius: BorderRadius.circular(
+                                    AppRadius.pill,
                                   ),
-                                  borderRadius: BorderRadius.circular(12),
                                 ),
-                                child: const Text(
-                                  'All Paid Up',
-                                  style: TextStyle(
-                                    fontSize: 10,
-                                    fontWeight: FontWeight.w800,
-                                    color: AppColors.success,
+                                child: Text(
+                                  'All paid up',
+                                  style: theme.textTheme.labelSmall?.copyWith(
+                                    fontWeight: FontWeight.w700,
+                                    color: AppColors.successText,
                                   ),
                                 ),
                               )
                             else
                               Container(
                                 padding: const EdgeInsets.symmetric(
-                                  horizontal: 8,
-                                  vertical: 4,
+                                  horizontal: AppSpacing.sm,
+                                  vertical: AppSpacing.xs,
                                 ),
                                 decoration: BoxDecoration(
-                                  color: Colors.grey.withValues(alpha: 0.1),
-                                  borderRadius: BorderRadius.circular(12),
+                                  color: AppColors.neutralBg,
+                                  borderRadius: BorderRadius.circular(
+                                    AppRadius.pill,
+                                  ),
                                 ),
-                                child: const Text(
-                                  'No Jobs Yet',
-                                  style: TextStyle(
-                                    fontSize: 10,
-                                    fontWeight: FontWeight.w800,
-                                    color: Colors.grey,
+                                child: Text(
+                                  'No jobs yet',
+                                  style: theme.textTheme.labelSmall?.copyWith(
+                                    fontWeight: FontWeight.w700,
+                                    color: AppColors.mutedWarm,
                                   ),
                                 ),
                               ),
                           ],
                         ),
-                        subtitle: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Text(
-                              '${emp.role} • ${emp.phone}',
-                              style: const TextStyle(
-                                color: AppColors.muted,
-                                fontSize: 13,
-                              ),
-                            ),
-                            const SizedBox(height: 8),
-                            SingleChildScrollView(
-                              scrollDirection: Axis.horizontal,
-                              child: Row(
-                                children: [
-                                  _metricBox(
-                                    'Earnings',
-                                    '₱${totalEarnings.toCurrency()}',
-                                    AppColors.ink,
-                                  ),
-                                  const SizedBox(width: 8),
-                                  _metricBox(
-                                    'Unpaid',
-                                    '₱${unpaid.toCurrency()}',
-                                    AppColors.burgundy,
-                                  ),
-                                  const SizedBox(width: 8),
-                                  _metricBox(
-                                    'CA Bal',
-                                    '₱${emp.cashAdvanceBalance.toCurrency()}',
-                                    AppColors.warning,
-                                  ),
-                                  const SizedBox(width: 8),
-                                  _metricBox(
-                                    'Paid',
-                                    '₱${paid.toCurrency()}',
-                                    AppColors.success,
-                                  ),
-                                  const SizedBox(width: 8),
-                                  _metricBox(
-                                    'Active',
-                                    '${activeJobs.length}',
-                                    AppColors.ink,
-                                  ),
-                                  const SizedBox(width: 8),
-                                  OutlinedButton.icon(
-                                    onPressed: () =>
-                                        _openAddCashAdvanceDialog(emp),
-                                    icon: const Icon(
-                                      Icons.currency_exchange,
-                                      size: 14,
-                                    ),
-                                    label: const Text(
-                                      'Give Advance',
-                                      style: TextStyle(fontSize: 12),
-                                    ),
-                                    style: OutlinedButton.styleFrom(
-                                      foregroundColor: AppColors.ink,
-                                      padding: const EdgeInsets.symmetric(
-                                        horizontal: 12,
-                                        vertical: 0,
+                        subtitle: Text(
+                          '${emp.role} • ${emp.phone}',
+                          style: theme.textTheme.bodySmall,
+                        ),
+                        children: [
+                          const Divider(height: 1, color: AppColors.border),
+                          Padding(
+                            padding: const EdgeInsets.fromLTRB(16, 14, 16, 4),
+                            child: Column(
+                              children: [
+                                Row(
+                                  children: [
+                                    Expanded(
+                                      child: _employeeStatTile(
+                                        'Earnings',
+                                        '₱${totalEarnings.toCurrency()}',
+                                        AppColors.inkWarm,
                                       ),
-                                      minimumSize: const Size(0, 36),
                                     ),
-                                  ),
-                                  const SizedBox(width: 8),
-                                  ElevatedButton.icon(
-                                    onPressed: () => _openRecordPayoutDialog(
-                                      emp,
-                                      unpaid,
-                                      data.getAllUnpaidEmployeeServices(emp.name),
-                                    ),
-                                    icon: const Icon(
-                                      Icons.payments_outlined,
-                                      size: 14,
-                                    ),
-                                    label: const Text(
-                                      'Record Payment',
-                                      style: TextStyle(fontSize: 12),
-                                    ),
-                                    style: ElevatedButton.styleFrom(
-                                      backgroundColor: AppColors.burgundy,
-                                      foregroundColor: Colors.white,
-                                      elevation: 0,
-                                      padding: const EdgeInsets.symmetric(
-                                        horizontal: 12,
-                                        vertical: 0,
+                                    const SizedBox(width: 8),
+                                    Expanded(
+                                      child: _employeeStatTile(
+                                        'Unpaid',
+                                        '₱${unpaid.toCurrency()}',
+                                        AppColors.burgundy,
                                       ),
-                                      minimumSize: const Size(0, 36),
                                     ),
-                                  ),
-                                  const SizedBox(width: 8),
-                                  OutlinedButton.icon(
+                                  ],
+                                ),
+                                const SizedBox(height: 8),
+                                Row(
+                                  children: [
+                                    Expanded(
+                                      child: _employeeStatTile(
+                                        'CA Balance',
+                                        '₱${emp.cashAdvanceBalance.toCurrency()}',
+                                        AppColors.warningStrongText,
+                                      ),
+                                    ),
+                                    const SizedBox(width: 8),
+                                    Expanded(
+                                      child: _employeeStatTile(
+                                        'Paid',
+                                        '₱${paid.toCurrency()}',
+                                        AppColors.successText,
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                                const SizedBox(height: 12),
+                                Row(
+                                  children: [
+                                    Expanded(
+                                      child: FilledButton(
+                                        onPressed: () =>
+                                            _openAddCashAdvanceDialog(emp),
+                                        style: FilledButton.styleFrom(
+                                          backgroundColor:
+                                              AppColors.softBurgundy,
+                                          foregroundColor: AppColors.burgundy,
+                                          minimumSize: const Size(0, 48),
+                                        ),
+                                        child: const Text('Cash advance'),
+                                      ),
+                                    ),
+                                    const SizedBox(width: AppSpacing.sm),
+                                    Expanded(
+                                      child: FilledButton(
+                                        onPressed: () =>
+                                            _openRecordPayoutDialog(
+                                              emp,
+                                              unpaid,
+                                              data.getAllUnpaidEmployeeServices(
+                                                emp.name,
+                                              ),
+                                            ),
+                                        style: FilledButton.styleFrom(
+                                          minimumSize: const Size(0, 48),
+                                        ),
+                                        child: const Text('Record payout'),
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                                const SizedBox(height: AppSpacing.sm),
+                                SizedBox(
+                                  width: double.infinity,
+                                  child: OutlinedButton.icon(
                                     onPressed: () =>
                                         _openEmployeePaymentHistoryDialog(emp),
                                     icon: const Icon(
                                       Icons.receipt_long,
-                                      size: 14,
+                                      size: 16,
                                     ),
                                     label: Text(
-                                      'View Records ($historyCount)',
-                                      style: const TextStyle(
-                                        fontSize: 12,
-                                        fontWeight: FontWeight.w700,
-                                      ),
+                                      'View records ($historyCount)',
                                     ),
                                     style: OutlinedButton.styleFrom(
                                       foregroundColor: AppColors.burgundy,
                                       side: const BorderSide(
-                                        color: AppColors.burgundy,
+                                        color: AppColors.border,
                                       ),
-                                      padding: const EdgeInsets.symmetric(
-                                        horizontal: 12,
-                                        vertical: 0,
-                                      ),
-                                      minimumSize: const Size(0, 36),
+                                      minimumSize: const Size(0, 48),
                                     ),
                                   ),
-                                ],
-                              ),
+                                ),
+                              ],
                             ),
-                          ],
-                        ),
-                        children: [
-                          const Divider(height: 1),
+                          ),
                           if (activeJobs.isEmpty && completedJobs.isEmpty)
-                            const Padding(
-                              padding: EdgeInsets.all(16),
+                            Padding(
+                              padding: const EdgeInsets.all(AppSpacing.lg),
                               child: Text(
                                 'No jobs assigned yet',
-                                style: TextStyle(
-                                  color: AppColors.muted,
-                                  fontSize: 13,
-                                ),
+                                style: theme.textTheme.bodySmall,
                               ),
                             )
                           else ...[
                             if (activeJobs.isNotEmpty) ...[
-                              const Padding(
-                                padding: EdgeInsets.fromLTRB(16, 12, 16, 4),
+                              Padding(
+                                padding: const EdgeInsets.fromLTRB(
+                                  AppSpacing.lg,
+                                  AppSpacing.md,
+                                  AppSpacing.lg,
+                                  AppSpacing.xs,
+                                ),
                                 child: Text(
-                                  'Active Jobs (Tap status to edit/pay)',
-                                  style: TextStyle(
-                                    fontWeight: FontWeight.w700,
-                                    fontSize: 13,
-                                    color: AppColors.ink,
-                                  ),
+                                  'Active jobs (tap status to edit/pay)',
+                                  style: theme.textTheme.titleSmall,
                                 ),
                               ),
                               ...activeJobs.map(
@@ -1885,15 +1749,16 @@ class _ModuleScreenState extends State<ModuleScreen> {
                               ),
                             ],
                             if (completedJobs.isNotEmpty) ...[
-                              const Padding(
-                                padding: EdgeInsets.fromLTRB(16, 12, 16, 4),
+                              Padding(
+                                padding: const EdgeInsets.fromLTRB(
+                                  AppSpacing.lg,
+                                  AppSpacing.md,
+                                  AppSpacing.lg,
+                                  AppSpacing.xs,
+                                ),
                                 child: Text(
-                                  'Completed Jobs (Tap status to edit/pay)',
-                                  style: TextStyle(
-                                    fontWeight: FontWeight.w700,
-                                    fontSize: 13,
-                                    color: AppColors.ink,
-                                  ),
+                                  'Completed jobs (tap status to edit/pay)',
+                                  style: theme.textTheme.titleSmall,
                                 ),
                               ),
                               ...completedJobs.map(
@@ -1916,11 +1781,11 @@ class _ModuleScreenState extends State<ModuleScreen> {
                                   onPressed: () => _editEmployee(emp),
                                   icon: const Icon(
                                     Icons.edit_outlined,
-                                    size: 16,
+                                    size: 18,
                                   ),
-                                  label: const Text('Edit Employee'),
+                                  label: const Text('Edit employee'),
                                   style: TextButton.styleFrom(
-                                    foregroundColor: AppColors.ink,
+                                    foregroundColor: AppColors.inkWarm,
                                   ),
                                 ),
                                 TextButton.icon(
@@ -1928,11 +1793,11 @@ class _ModuleScreenState extends State<ModuleScreen> {
                                       _confirmDeleteEmployee(data, emp),
                                   icon: const Icon(
                                     Icons.delete_outline,
-                                    size: 16,
+                                    size: 18,
                                   ),
                                   label: const Text('Delete'),
                                   style: TextButton.styleFrom(
-                                    foregroundColor: Colors.redAccent,
+                                    foregroundColor: AppColors.danger,
                                   ),
                                 ),
                               ],
@@ -1950,6 +1815,7 @@ class _ModuleScreenState extends State<ModuleScreen> {
 
   // Dialog to record an advance payment (Worker wants advance even before work is finished)
   void _openAddCashAdvanceDialog(Employee emp) {
+    final formKey = GlobalKey<FormState>();
     final activeJobs = AppData.instance.getEmployeeActiveServices(emp.name);
     final amtController = TextEditingController();
     final noteController = TextEditingController();
@@ -1964,8 +1830,9 @@ class _ModuleScreenState extends State<ModuleScreen> {
         builder: (ctx, setModalState) {
           return AlertDialog(
             backgroundColor: Colors.white,
+            surfaceTintColor: Colors.transparent,
             shape: RoundedRectangleBorder(
-              borderRadius: BorderRadius.circular(16),
+              borderRadius: BorderRadius.circular(AppRadius.r28),
             ),
             title: Row(
               children: [
@@ -1974,31 +1841,30 @@ class _ModuleScreenState extends State<ModuleScreen> {
                   color: AppColors.burgundy,
                   size: 22,
                 ),
-                const SizedBox(width: 8),
+                const SizedBox(width: AppSpacing.sm),
                 Expanded(
                   child: Text(
-                    'Advance Payment: ${emp.name}',
-                    style: const TextStyle(
-                      fontWeight: FontWeight.w800,
-                      fontSize: 17,
-                    ),
+                    'Add cash advance',
+                    style: Theme.of(ctx).textTheme.titleLarge,
                   ),
                 ),
               ],
             ),
-            content: SizedBox(
-              width: 400,
+            content: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 450),
               child: SingleChildScrollView(
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
+                keyboardDismissBehavior:
+                    ScrollViewKeyboardDismissBehavior.onDrag,
+                child: Form(
+                  key: formKey,
+                  autovalidateMode: AutovalidateMode.onUserInteraction,
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
                     Text(
                       'Record an advance payment requested by ${emp.name}, even before work is finished.',
-                      style: const TextStyle(
-                        fontSize: 12,
-                        color: AppColors.muted,
-                      ),
+                      style: Theme.of(ctx).textTheme.bodySmall,
                     ),
                     const SizedBox(height: 14),
 
@@ -2008,23 +1874,25 @@ class _ModuleScreenState extends State<ModuleScreen> {
                       keyboardType: const TextInputType.numberWithOptions(
                         decimal: true,
                       ),
+                      textInputAction: TextInputAction.next,
+                      inputFormatters: AppFormatters.decimalMoney(),
                       decoration: const InputDecoration(
                         labelText: 'Advance Amount Given (₱) *',
                         hintText: 'e.g. 500',
                         prefixIcon: Icon(Icons.attach_money, size: 20),
                         border: OutlineInputBorder(),
                       ),
+                      validator: (v) => AppValidators.moneyAmount(
+                        v,
+                        label: 'Advance amount',
+                      ),
                     ),
                     const SizedBox(height: 14),
 
                     // Secure Payment Date Picker
-                    const Text(
+                    Text(
                       'Payment Date (Secured)',
-                      style: TextStyle(
-                        fontWeight: FontWeight.w700,
-                        fontSize: 13,
-                        color: AppColors.ink,
-                      ),
+                      style: Theme.of(ctx).textTheme.titleSmall,
                     ),
                     const SizedBox(height: 6),
                     InkWell(
@@ -2057,7 +1925,7 @@ class _ModuleScreenState extends State<ModuleScreen> {
                           });
                         }
                       },
-                      borderRadius: BorderRadius.circular(8),
+                      borderRadius: BorderRadius.circular(AppRadius.r12),
                       child: Container(
                         padding: const EdgeInsets.symmetric(
                           horizontal: 12,
@@ -2065,7 +1933,7 @@ class _ModuleScreenState extends State<ModuleScreen> {
                         ),
                         decoration: BoxDecoration(
                           border: Border.all(color: AppColors.border),
-                          borderRadius: BorderRadius.circular(8),
+                          borderRadius: BorderRadius.circular(AppRadius.r12),
                           color: AppColors.paper,
                         ),
                         child: Row(
@@ -2081,20 +1949,14 @@ class _ModuleScreenState extends State<ModuleScreen> {
                                 const SizedBox(width: 8),
                                 Text(
                                   _formatDate(advanceDate),
-                                  style: const TextStyle(
-                                    fontWeight: FontWeight.w700,
-                                    fontSize: 13,
-                                  ),
+                                  style: Theme.of(ctx).textTheme.titleSmall,
                                 ),
                               ],
                             ),
-                            const Text(
+                            Text(
                               'Change Date',
-                              style: TextStyle(
-                                color: AppColors.burgundy,
-                                fontSize: 12,
-                                fontWeight: FontWeight.w600,
-                              ),
+                              style: Theme.of(ctx).textTheme.labelMedium
+                                  ?.copyWith(color: AppColors.burgundy),
                             ),
                           ],
                         ),
@@ -2104,13 +1966,9 @@ class _ModuleScreenState extends State<ModuleScreen> {
 
                     // Ongoing / Active Job Association
                     if (activeJobs.isNotEmpty) ...[
-                      const Text(
+                      Text(
                         'Link to Ongoing Job (Optional)',
-                        style: TextStyle(
-                          fontWeight: FontWeight.w700,
-                          fontSize: 13,
-                          color: AppColors.ink,
-                        ),
+                        style: Theme.of(ctx).textTheme.titleSmall,
                       ),
                       const SizedBox(height: 6),
                       DropdownButtonFormField<String?>(
@@ -2137,7 +1995,7 @@ class _ModuleScreenState extends State<ModuleScreen> {
                               child: Text(
                                 '${j.service.name} - ${j.booking.customerName}',
                                 overflow: TextOverflow.ellipsis,
-                                style: const TextStyle(fontSize: 13),
+                                style: Theme.of(ctx).textTheme.bodyMedium,
                               ),
                             ),
                           ),
@@ -2149,13 +2007,9 @@ class _ModuleScreenState extends State<ModuleScreen> {
                     ],
 
                     // Payment Method
-                    const Text(
+                    Text(
                       'Payment Method',
-                      style: TextStyle(
-                        fontWeight: FontWeight.w700,
-                        fontSize: 13,
-                        color: AppColors.ink,
-                      ),
+                      style: Theme.of(ctx).textTheme.titleSmall,
                     ),
                     const SizedBox(height: 6),
                     DropdownButtonFormField<String>(
@@ -2182,29 +2036,41 @@ class _ModuleScreenState extends State<ModuleScreen> {
                     const SizedBox(height: 14),
 
                     // Reference Number
-                    TextField(
+                    TextFormField(
                       controller: refController,
+                      maxLength: 40,
+                      textInputAction: TextInputAction.next,
                       decoration: const InputDecoration(
                         labelText: 'Reference Number (Optional)',
+                        counterText: '',
                         border: OutlineInputBorder(),
                         contentPadding: EdgeInsets.symmetric(
                           horizontal: 12,
                           vertical: 10,
                         ),
                       ),
+                      validator: AppValidators.payoutReference,
                     ),
                     const SizedBox(height: 14),
 
                     // Notes / Reason
                     TextFormField(
                       controller: noteController,
+                      maxLength: 200,
+                      textInputAction: TextInputAction.done,
                       decoration: const InputDecoration(
                         labelText: 'Reason / Note (optional)',
                         hintText: 'e.g. Worker requested advance for personal emergency',
                         border: OutlineInputBorder(),
                       ),
+                      validator: (v) => AppValidators.optionalText(
+                        v,
+                        maxLength: 200,
+                        label: 'Reason / Note',
+                      ),
                     ),
                   ],
+                ),
                 ),
               ),
             ),
@@ -2218,22 +2084,14 @@ class _ModuleScreenState extends State<ModuleScreen> {
               ),
               FilledButton(
                 onPressed: () {
+                  if (!(formKey.currentState?.validate() ?? false)) {
+                    return;
+                  }
                   final amt =
                       double.tryParse(
                         amtController.text.trim().replaceAll(',', ''),
                       ) ??
                       0.0;
-                  if (amt <= 0) {
-                    ScaffoldMessenger.of(context).showSnackBar(
-                      const SnackBar(
-                        content: Text(
-                          'Please enter a valid amount greater than 0',
-                        ),
-                        backgroundColor: Colors.redAccent,
-                      ),
-                    );
-                    return;
-                  }
                   AppData.instance.addEmployeeCashAdvance(
                     emp.name,
                     amt,
@@ -2245,13 +2103,9 @@ class _ModuleScreenState extends State<ModuleScreen> {
                   );
                   Navigator.pop(ctx);
                   setState(() {});
-                  ScaffoldMessenger.of(context).showSnackBar(
-                    SnackBar(
-                      content: Text(
-                        'Advance of ₱${amt.toCurrency()} recorded for ${emp.name} on ${_formatDateShort(advanceDate)}',
-                      ),
-                      backgroundColor: AppColors.success,
-                    ),
+                  AppSnackbar.showSuccess(
+                    context,
+                    'Advance of ₱${amt.toCurrency()} recorded for ${emp.name} on ${_formatDateShort(advanceDate)}.',
                   );
                 },
                 style: FilledButton.styleFrom(
@@ -2298,6 +2152,7 @@ class _ModuleScreenState extends State<ModuleScreen> {
         : currentSubtotal;
 
     String selectedMethod = 'Cash';
+    final formKey = GlobalKey<FormState>();
     final refController = TextEditingController();
     final noteController = TextEditingController();
     final amountGivenController = TextEditingController(
@@ -2319,63 +2174,65 @@ class _ModuleScreenState extends State<ModuleScreen> {
 
           return AlertDialog(
             backgroundColor: Colors.white,
+            surfaceTintColor: Colors.transparent,
             shape: RoundedRectangleBorder(
-              borderRadius: BorderRadius.circular(16),
+              borderRadius: BorderRadius.circular(AppRadius.r28),
             ),
             title: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                const Text(
-                  'Record Payment',
-                  style: TextStyle(
-                    fontWeight: FontWeight.w800,
-                    fontSize: 18,
-                    color: AppColors.ink,
-                  ),
+                Text(
+                  'Record payout',
+                  style: Theme.of(ctx).textTheme.titleLarge,
                 ),
-                const SizedBox(height: 4),
+                const SizedBox(height: AppSpacing.xs),
                 Text(
                   'Paying ${emp.name} (Unpaid Comm: ₱${unpaidTotal.toCurrency()})',
-                  style: const TextStyle(fontSize: 13, color: AppColors.muted),
+                  style: Theme.of(ctx).textTheme.bodySmall,
                 ),
               ],
             ),
-            content: SizedBox(
-              width: 420,
+            content: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 450),
               child: SingleChildScrollView(
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
+                keyboardDismissBehavior:
+                    ScrollViewKeyboardDismissBehavior.onDrag,
+                child: Form(
+                  key: formKey,
+                  autovalidateMode: AutovalidateMode.onUserInteraction,
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
                     // Manual Amount Given input
                     TextFormField(
                       controller: amountGivenController,
                       keyboardType: const TextInputType.numberWithOptions(
                         decimal: true,
                       ),
+                      textInputAction: TextInputAction.next,
+                      inputFormatters: AppFormatters.decimalMoney(),
                       decoration: InputDecoration(
                         labelText: 'Amount Given / Paid (₱) *',
                         hintText: 'Manually put how much you gave',
                         prefixIcon: const Icon(Icons.payments, size: 20),
                         suffixText:
                             'Suggested: ₱${suggestedPayout.toCurrency()}',
-                        suffixStyle: const TextStyle(
-                          fontSize: 11,
-                          color: AppColors.muted,
-                        ),
+                        suffixStyle: Theme.of(ctx).textTheme.labelSmall,
                         border: const OutlineInputBorder(),
+                      ),
+                      validator: (v) => AppValidators.moneyAmount(
+                        v,
+                        label: 'Amount given',
+                        allowZero: true,
                       ),
                     ),
                     const SizedBox(height: 14),
 
                     // Secure Payment Date
-                    const Text(
+                    Text(
                       'Payment Date (Secured)',
-                      style: TextStyle(
-                        fontWeight: FontWeight.w700,
-                        fontSize: 13,
-                        color: AppColors.ink,
-                      ),
+                      style: Theme.of(ctx).textTheme.titleSmall,
                     ),
                     const SizedBox(height: 6),
                     InkWell(
@@ -2408,7 +2265,7 @@ class _ModuleScreenState extends State<ModuleScreen> {
                           });
                         }
                       },
-                      borderRadius: BorderRadius.circular(8),
+                      borderRadius: BorderRadius.circular(AppRadius.r12),
                       child: Container(
                         padding: const EdgeInsets.symmetric(
                           horizontal: 12,
@@ -2416,7 +2273,7 @@ class _ModuleScreenState extends State<ModuleScreen> {
                         ),
                         decoration: BoxDecoration(
                           border: Border.all(color: AppColors.border),
-                          borderRadius: BorderRadius.circular(8),
+                          borderRadius: BorderRadius.circular(AppRadius.r12),
                           color: AppColors.paper,
                         ),
                         child: Row(
@@ -2432,20 +2289,14 @@ class _ModuleScreenState extends State<ModuleScreen> {
                                 const SizedBox(width: 8),
                                 Text(
                                   _formatDate(paymentDate),
-                                  style: const TextStyle(
-                                    fontWeight: FontWeight.w700,
-                                    fontSize: 13,
-                                  ),
+                                  style: Theme.of(ctx).textTheme.titleSmall,
                                 ),
                               ],
                             ),
-                            const Text(
+                            Text(
                               'Change Date',
-                              style: TextStyle(
-                                color: AppColors.burgundy,
-                                fontSize: 12,
-                                fontWeight: FontWeight.w600,
-                              ),
+                              style: Theme.of(ctx).textTheme.labelMedium
+                                  ?.copyWith(color: AppColors.burgundy),
                             ),
                           ],
                         ),
@@ -2459,7 +2310,7 @@ class _ModuleScreenState extends State<ModuleScreen> {
                         padding: const EdgeInsets.all(12),
                         decoration: BoxDecoration(
                           color: AppColors.warning.withValues(alpha: 0.1),
-                          borderRadius: BorderRadius.circular(8),
+                          borderRadius: BorderRadius.circular(AppRadius.r12),
                           border: Border.all(
                             color: AppColors.warning.withValues(alpha: 0.3),
                           ),
@@ -2485,9 +2336,9 @@ class _ModuleScreenState extends State<ModuleScreen> {
                                       .toCurrency();
                                 });
                               },
-                              title: const Text(
+                              title: Text(
                                 'Deduct CA from this payout',
-                                style: TextStyle(fontSize: 13),
+                                style: Theme.of(ctx).textTheme.bodyMedium,
                               ),
                               dense: true,
                               contentPadding: EdgeInsets.zero,
@@ -2496,11 +2347,13 @@ class _ModuleScreenState extends State<ModuleScreen> {
                             if (deductCA)
                               Text(
                                 'Deducting: ₱${curMaxDeductible.toCurrency()} from CA',
-                                style: const TextStyle(
-                                  color: AppColors.burgundy,
-                                  fontSize: 12,
-                                  fontWeight: FontWeight.w600,
-                                ),
+                                style: Theme.of(ctx).textTheme.labelMedium
+                                    ?.copyWith(
+                                      color: AppColors.burgundy,
+                                      fontFeatures: const [
+                                        FontFeature.tabularFigures(),
+                                      ],
+                                    ),
                               ),
                           ],
                         ),
@@ -2509,13 +2362,9 @@ class _ModuleScreenState extends State<ModuleScreen> {
                     ],
 
                     // Payment Method
-                    const Text(
+                    Text(
                       'Payment Method',
-                      style: TextStyle(
-                        fontWeight: FontWeight.w700,
-                        fontSize: 13,
-                        color: AppColors.ink,
-                      ),
+                      style: Theme.of(ctx).textTheme.titleSmall,
                     ),
                     const SizedBox(height: 6),
                     DropdownButtonFormField<String>(
@@ -2541,21 +2390,27 @@ class _ModuleScreenState extends State<ModuleScreen> {
                     ),
                     const SizedBox(height: 12),
 
-                    TextField(
+                    TextFormField(
                       controller: refController,
+                      maxLength: 40,
+                      textInputAction: TextInputAction.next,
                       decoration: const InputDecoration(
                         labelText: 'Reference Number (Optional)',
+                        counterText: '',
                         border: OutlineInputBorder(),
                         contentPadding: EdgeInsets.symmetric(
                           horizontal: 12,
                           vertical: 10,
                         ),
                       ),
+                      validator: AppValidators.payoutReference,
                     ),
                     const SizedBox(height: 12),
 
-                    TextField(
+                    TextFormField(
                       controller: noteController,
+                      maxLength: 200,
+                      textInputAction: TextInputAction.done,
                       decoration: const InputDecoration(
                         labelText: 'Note / Memo (Optional)',
                         border: OutlineInputBorder(),
@@ -2563,6 +2418,11 @@ class _ModuleScreenState extends State<ModuleScreen> {
                           horizontal: 12,
                           vertical: 10,
                         ),
+                      ),
+                      validator: (v) => AppValidators.optionalText(
+                        v,
+                        maxLength: 200,
+                        label: 'Note',
                       ),
                     ),
                     const SizedBox(height: 14),
@@ -2572,13 +2432,9 @@ class _ModuleScreenState extends State<ModuleScreen> {
                       Row(
                         mainAxisAlignment: MainAxisAlignment.spaceBetween,
                         children: [
-                          const Text(
+                          Text(
                             'Select Jobs Covered:',
-                            style: TextStyle(
-                              fontWeight: FontWeight.w700,
-                              fontSize: 13,
-                              color: AppColors.ink,
-                            ),
+                            style: Theme.of(ctx).textTheme.titleSmall,
                           ),
                           TextButton(
                             onPressed: () {
@@ -2608,10 +2464,8 @@ class _ModuleScreenState extends State<ModuleScreen> {
                               selectedJobIds.length == unpaidJobs.length
                                   ? 'Deselect All'
                                   : 'Select All',
-                              style: const TextStyle(
-                                fontSize: 12,
-                                color: AppColors.burgundy,
-                              ),
+                              style: Theme.of(ctx).textTheme.labelMedium
+                                  ?.copyWith(color: AppColors.burgundy),
                             ),
                           ),
                         ],
@@ -2620,7 +2474,7 @@ class _ModuleScreenState extends State<ModuleScreen> {
                         constraints: const BoxConstraints(maxHeight: 160),
                         decoration: BoxDecoration(
                           border: Border.all(color: AppColors.border),
-                          borderRadius: BorderRadius.circular(8),
+                          borderRadius: BorderRadius.circular(AppRadius.r12),
                         ),
                         child: ListView.builder(
                           shrinkWrap: true,
@@ -2634,22 +2488,16 @@ class _ModuleScreenState extends State<ModuleScreen> {
                               value: isChecked,
                               title: Text(
                                 job.service.name,
-                                style: const TextStyle(
-                                  fontSize: 13,
-                                  fontWeight: FontWeight.w600,
-                                ),
+                                style: Theme.of(ctx).textTheme.titleSmall,
                               ),
                               subtitle: Text(
                                 '${job.booking.customerName} • ${job.booking.vehicleDisplay}',
-                                style: const TextStyle(fontSize: 11),
+                                style: Theme.of(ctx).textTheme.labelSmall,
                               ),
-                              secondary: Text(
-                                '₱${job.service.employeeShare.toCurrency()}',
-                                style: const TextStyle(
-                                  fontSize: 13,
-                                  color: AppColors.burgundy,
-                                  fontWeight: FontWeight.w700,
-                                ),
+                              secondary: MoneyText(
+                                job.service.employeeShare,
+                                style: Theme.of(ctx).textTheme.titleSmall
+                                    ?.copyWith(color: AppColors.burgundy),
                               ),
                               onChanged: (val) {
                                 setModalState(() {
@@ -2677,6 +2525,7 @@ class _ModuleScreenState extends State<ModuleScreen> {
                     ],
                   ],
                 ),
+                ),
               ),
             ),
             actions: [
@@ -2693,19 +2542,18 @@ class _ModuleScreenState extends State<ModuleScreen> {
                   foregroundColor: Colors.white,
                 ),
                 onPressed: () {
+                  if (!(formKey.currentState?.validate() ?? false)) {
+                    return;
+                  }
                   final manualAmt =
                       double.tryParse(
                         amountGivenController.text.trim().replaceAll(',', ''),
                       ) ??
                       0.0;
                   if (manualAmt <= 0 && selectedJobIds.isEmpty) {
-                    ScaffoldMessenger.of(context).showSnackBar(
-                      const SnackBar(
-                        content: Text(
-                          'Please enter an amount or select jobs to pay',
-                        ),
-                        backgroundColor: Colors.redAccent,
-                      ),
+                    AppSnackbar.showError(
+                      context,
+                      'Please enter an amount or select jobs to pay.',
                     );
                     return;
                   }
@@ -2744,16 +2592,12 @@ class _ModuleScreenState extends State<ModuleScreen> {
 
                   Navigator.pop(ctx);
                   setState(() {});
-                  ScaffoldMessenger.of(context).showSnackBar(
-                    SnackBar(
-                      content: Text(
-                        'Payment of ₱${manualAmt.toCurrency()} recorded for ${emp.name} on ${_formatDateShort(paymentDate)}',
-                      ),
-                      backgroundColor: AppColors.success,
-                    ),
+                  AppSnackbar.showSuccess(
+                    context,
+                    'Payout of ₱${manualAmt.toCurrency()} recorded for ${emp.name} on ${_formatDateShort(paymentDate)}.',
                   );
                 },
-                child: const Text('Confirm Payment'),
+                child: const Text('Confirm payout'),
               ),
             ],
           );
@@ -2779,8 +2623,9 @@ class _ModuleScreenState extends State<ModuleScreen> {
 
           return AlertDialog(
             backgroundColor: Colors.white,
+            surfaceTintColor: Colors.transparent,
             shape: RoundedRectangleBorder(
-              borderRadius: BorderRadius.circular(16),
+              borderRadius: BorderRadius.circular(AppRadius.r28),
             ),
             title: Row(
               children: [
@@ -2789,21 +2634,17 @@ class _ModuleScreenState extends State<ModuleScreen> {
                   color: AppColors.burgundy,
                   size: 22,
                 ),
-                const SizedBox(width: 8),
+                const SizedBox(width: AppSpacing.sm),
                 Expanded(
                   child: Text(
-                    'Cash Advance Records: ${emp.name}',
-                    style: const TextStyle(
-                      fontWeight: FontWeight.w800,
-                      fontSize: 17,
-                    ),
+                    'Cash advance records: ${emp.name}',
+                    style: Theme.of(ctx).textTheme.titleLarge,
                   ),
                 ),
               ],
             ),
-            content: SizedBox(
-              width: 500,
-              height: 460,
+            content: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 450, maxHeight: 460),
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
@@ -2812,26 +2653,33 @@ class _ModuleScreenState extends State<ModuleScreen> {
                     padding: const EdgeInsets.all(12),
                     decoration: BoxDecoration(
                       color: AppColors.paper,
-                      borderRadius: BorderRadius.circular(10),
+                      borderRadius: BorderRadius.circular(AppRadius.r12),
                       border: Border.all(color: AppColors.border),
                     ),
                     child: Row(
-                      mainAxisAlignment: MainAxisAlignment.spaceAround,
                       children: [
-                        _metricBox(
-                          'Total CA Given',
-                          '₱${totalAdvances.toCurrency()}',
-                          AppColors.warning,
+                        Expanded(
+                          child: _employeeStatTile(
+                            'Total CA Given',
+                            '₱${totalAdvances.toCurrency()}',
+                            AppColors.warningStrongText,
+                          ),
                         ),
-                        _metricBox(
-                          'CA Balance',
-                          '₱${emp.cashAdvanceBalance.toCurrency()}',
-                          const Color(0xffb45309),
+                        const SizedBox(width: 8),
+                        Expanded(
+                          child: _employeeStatTile(
+                            'CA Balance',
+                            '₱${emp.cashAdvanceBalance.toCurrency()}',
+                            AppColors.warningStrongText,
+                          ),
                         ),
-                        _metricBox(
-                          'Active Advances',
-                          '${advances.length}',
-                          AppColors.ink,
+                        const SizedBox(width: 8),
+                        Expanded(
+                          child: _employeeStatTile(
+                            'Active Advances',
+                            '${advances.length}',
+                            AppColors.inkWarm,
+                          ),
                         ),
                       ],
                     ),
@@ -2851,12 +2699,9 @@ class _ModuleScreenState extends State<ModuleScreen> {
                                   color: AppColors.muted,
                                 ),
                                 const SizedBox(height: 8),
-                                const Text(
+                                Text(
                                   'No active cash advances.',
-                                  style: TextStyle(
-                                    color: AppColors.muted,
-                                    fontSize: 13,
-                                  ),
+                                  style: Theme.of(ctx).textTheme.bodySmall,
                                 ),
                               ],
                             ),
@@ -2915,8 +2760,9 @@ class _ModuleScreenState extends State<ModuleScreen> {
         builder: (ctx, setModalState) {
           return AlertDialog(
             backgroundColor: Colors.white,
+            surfaceTintColor: Colors.transparent,
             shape: RoundedRectangleBorder(
-              borderRadius: BorderRadius.circular(16),
+              borderRadius: BorderRadius.circular(AppRadius.r28),
             ),
             title: Row(
               children: [
@@ -2925,42 +2771,35 @@ class _ModuleScreenState extends State<ModuleScreen> {
                   color: isPaid ? AppColors.success : AppColors.burgundy,
                   size: 22,
                 ),
-                const SizedBox(width: 8),
-                const Expanded(
+                const SizedBox(width: AppSpacing.sm),
+                Expanded(
                   child: Text(
-                    'Edit Job Pay Status',
-                    style: TextStyle(fontWeight: FontWeight.w800, fontSize: 17),
+                    'Edit job pay status',
+                    style: Theme.of(ctx).textTheme.titleLarge,
                   ),
                 ),
               ],
             ),
-            content: SizedBox(
-              width: 360,
+            content: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 450),
               child: Column(
                 mainAxisSize: MainAxisSize.min,
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   Text(
                     '${service.name} • ${booking.customerName}',
-                    style: const TextStyle(
-                      fontWeight: FontWeight.w700,
-                      fontSize: 14,
-                      color: AppColors.ink,
-                    ),
+                    style: Theme.of(ctx).textTheme.titleSmall,
                   ),
                   Text(
                     'Vehicle: ${booking.vehicleDisplay}',
-                    style: const TextStyle(
-                      fontSize: 12,
-                      color: AppColors.muted,
-                    ),
+                    style: Theme.of(ctx).textTheme.bodySmall,
                   ),
-                  const SizedBox(height: 16),
+                  const SizedBox(height: AppSpacing.lg),
 
                   // Pay Status Toggle
-                  const Text(
-                    'Payment Status to Worker',
-                    style: TextStyle(fontWeight: FontWeight.w700, fontSize: 13),
+                  Text(
+                    'Payment status to worker',
+                    style: Theme.of(ctx).textTheme.titleSmall,
                   ),
                   const SizedBox(height: 8),
                   Row(
@@ -3094,18 +2933,19 @@ class _ModuleScreenState extends State<ModuleScreen> {
                   }
                   Navigator.pop(ctx);
                   setState(() {});
-                  ScaffoldMessenger.of(context).showSnackBar(
-                    SnackBar(
-                      content: Text(
-                        'Updated "${service.name}" pay status to ${isPaid ? "PAID ✓" : "UNPAID"} (₱${newShare.toCurrency()})',
-                      ),
-                      backgroundColor: isPaid
-                          ? AppColors.success
-                          : AppColors.burgundy,
-                    ),
-                  );
+                  if (isPaid) {
+                    AppSnackbar.showSuccess(
+                      context,
+                      'Updated "${service.name}" pay status to PAID (₱${newShare.toCurrency()}).',
+                    );
+                  } else {
+                    AppSnackbar.showInfo(
+                      context,
+                      'Updated "${service.name}" pay status to UNPAID (₱${newShare.toCurrency()}).',
+                    );
+                  }
                 },
-                child: const Text('Save Pay Status'),
+                child: const Text('Save pay status'),
               ),
             ],
           );
@@ -3129,17 +2969,17 @@ class _ModuleScreenState extends State<ModuleScreen> {
           Row(
             mainAxisAlignment: MainAxisAlignment.spaceBetween,
             children: [
-              const Row(
+              Row(
                 children: [
-                  Icon(Icons.currency_exchange, size: 16, color: AppColors.ink),
-                  SizedBox(width: 6),
+                  const Icon(
+                    Icons.currency_exchange,
+                    size: 16,
+                    color: AppColors.ink,
+                  ),
+                  const SizedBox(width: AppSpacing.xs),
                   Text(
                     'Cash Advance Records',
-                    style: TextStyle(
-                      fontWeight: FontWeight.w700,
-                      fontSize: 13,
-                      color: AppColors.ink,
-                    ),
+                    style: Theme.of(context).textTheme.titleSmall,
                   ),
                 ],
               ),
@@ -3147,15 +2987,12 @@ class _ModuleScreenState extends State<ModuleScreen> {
                 onPressed: () => _openEmployeePaymentHistoryDialog(emp),
                 style: TextButton.styleFrom(
                   padding: const EdgeInsets.symmetric(
-                    horizontal: 8,
-                    vertical: 2,
+                    horizontal: AppSpacing.sm,
                   ),
-                  minimumSize: Size.zero,
                 ),
                 child: Text(
                   'Full View (${advances.length})',
-                  style: const TextStyle(
-                    fontSize: 12,
+                  style: Theme.of(context).textTheme.labelMedium?.copyWith(
                     color: AppColors.burgundy,
                     fontWeight: FontWeight.w700,
                   ),
@@ -3163,19 +3000,19 @@ class _ModuleScreenState extends State<ModuleScreen> {
               ),
             ],
           ),
-          const SizedBox(height: 8),
+          const SizedBox(height: AppSpacing.sm),
           if (advances.isEmpty)
             Container(
               width: double.infinity,
-              padding: const EdgeInsets.all(12),
+              padding: const EdgeInsets.all(AppSpacing.md),
               decoration: BoxDecoration(
                 color: AppColors.paper,
-                borderRadius: BorderRadius.circular(8),
+                borderRadius: BorderRadius.circular(AppRadius.r12),
                 border: Border.all(color: AppColors.border),
               ),
-              child: const Text(
+              child: Text(
                 'No active cash advances.',
-                style: TextStyle(fontSize: 12, color: AppColors.muted),
+                style: Theme.of(context).textTheme.bodySmall,
               ),
             )
           else
@@ -3191,24 +3028,26 @@ class _ModuleScreenState extends State<ModuleScreen> {
       padding: const EdgeInsets.all(10),
       decoration: BoxDecoration(
         color: AppColors.paper,
-        borderRadius: BorderRadius.circular(8),
+        borderRadius: BorderRadius.circular(AppRadius.r12),
         border: Border.all(color: AppColors.border),
       ),
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.center,
         children: [
           Container(
-            padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 3),
-            decoration: BoxDecoration(
-              color: AppColors.warning.withValues(alpha: 0.15),
-              borderRadius: BorderRadius.circular(4),
+            padding: const EdgeInsets.symmetric(
+              horizontal: AppSpacing.sm,
+              vertical: AppSpacing.xs,
             ),
-            child: const Text(
+            decoration: BoxDecoration(
+              color: AppColors.warningBg,
+              borderRadius: BorderRadius.circular(AppRadius.pill),
+            ),
+            child: Text(
               'Advance',
-              style: TextStyle(
-                fontSize: 10,
-                fontWeight: FontWeight.w800,
-                color: Color(0xffb45309),
+              style: Theme.of(context).textTheme.labelSmall?.copyWith(
+                fontWeight: FontWeight.w700,
+                color: AppColors.warningText,
               ),
             ),
           ),
@@ -3222,19 +3061,14 @@ class _ModuleScreenState extends State<ModuleScreen> {
                   children: [
                     Text(
                       '₱${p.amount.toCurrency()} • ${p.paymentMethod}',
-                      style: const TextStyle(
+                      style: Theme.of(context).textTheme.titleSmall?.copyWith(
                         fontWeight: FontWeight.w800,
-                        fontSize: 13,
-                        color: AppColors.ink,
+                        fontFeatures: const [FontFeature.tabularFigures()],
                       ),
                     ),
                     Text(
                       _formatDate(p.date),
-                      style: const TextStyle(
-                        fontSize: 11,
-                        color: AppColors.muted,
-                        fontWeight: FontWeight.w600,
-                      ),
+                      style: Theme.of(context).textTheme.labelSmall,
                     ),
                   ],
                 ),
@@ -3244,10 +3078,7 @@ class _ModuleScreenState extends State<ModuleScreen> {
                     p.notes.isNotEmpty
                         ? p.notes
                         : p.paidServiceNames.join(', '),
-                    style: const TextStyle(
-                      fontSize: 11,
-                      color: AppColors.muted,
-                    ),
+                    style: Theme.of(context).textTheme.labelSmall,
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
                   ),
@@ -3259,92 +3090,54 @@ class _ModuleScreenState extends State<ModuleScreen> {
           IconButton(
             icon: const Icon(
               Icons.archive_outlined,
-              size: 16,
-              color: Colors.blueGrey,
+              size: 18,
+              color: AppColors.mutedWarm,
             ),
             tooltip: 'Archive this cash advance',
-            padding: const EdgeInsets.all(4),
-            constraints: const BoxConstraints(),
-            onPressed: () {
-              showDialog(
+            onPressed: () async {
+              final confirmed = await showConfirmDialog(
                 context: context,
-                builder: (ctx) => AlertDialog(
-                  title: const Text('Archive Cash Advance'),
-                  content: Text(
-                    'Are you sure you want to archive this ₱${p.amount.toCurrency()} cash advance? It will be moved to Archives → Employees Pays.',
-                  ),
-                  actions: [
-                    TextButton(
-                      onPressed: () => Navigator.pop(ctx),
-                      child: const Text('Cancel'),
-                    ),
-                    FilledButton(
-                      style: FilledButton.styleFrom(
-                        backgroundColor: Colors.blueGrey,
-                      ),
-                      onPressed: () {
-                        data.archiveEmployeePayout(p.id);
-                        Navigator.pop(ctx);
-                        setState(() {});
-                        ScaffoldMessenger.of(context).showSnackBar(
-                          SnackBar(
-                            content: Text(
-                              'Cash advance of ₱${p.amount.toCurrency()} archived.',
-                            ),
-                            backgroundColor: Colors.blueGrey,
-                          ),
-                        );
-                      },
-                      child: const Text('Archive'),
-                    ),
-                  ],
-                ),
+                title: 'Archive cash advance?',
+                message:
+                    'Are you sure you want to archive this ₱${p.amount.toCurrency()} cash advance? It will be moved to Archives.',
+                confirmLabel: 'Archive',
+                icon: Icons.archive_outlined,
               );
+              if (!confirmed) return;
+              data.archiveEmployeePayout(p.id);
+              if (mounted) {
+                setState(() {});
+                AppSnackbar.showInfo(
+                  context,
+                  'Cash advance of ₱${p.amount.toCurrency()} archived.',
+                );
+              }
             },
           ),
-          const SizedBox(width: 4),
+          const SizedBox(width: AppSpacing.xs),
           IconButton(
             icon: const Icon(
               Icons.delete_outline,
-              size: 16,
-              color: Colors.redAccent,
+              size: 18,
+              color: AppColors.danger,
             ),
             tooltip: 'Delete cash advance record',
-            padding: const EdgeInsets.all(4),
-            constraints: const BoxConstraints(),
-            onPressed: () {
-              showDialog(
+            onPressed: () async {
+              final confirmed = await showConfirmDialog(
                 context: context,
-                builder: (ctx) => AlertDialog(
-                  title: const Text('Delete Cash Advance'),
-                  content: Text(
+                title: 'Delete cash advance?',
+                message:
                     'Are you sure you want to delete this ₱${p.amount.toCurrency()} cash advance record? The CA balance will be adjusted.',
-                  ),
-                  actions: [
-                    TextButton(
-                      onPressed: () => Navigator.pop(ctx),
-                      child: const Text('Cancel'),
-                    ),
-                    FilledButton(
-                      style: FilledButton.styleFrom(
-                        backgroundColor: Colors.redAccent,
-                      ),
-                      onPressed: () {
-                        data.deleteEmployeePayout(p.id);
-                        Navigator.pop(ctx);
-                        setState(() {});
-                        ScaffoldMessenger.of(context).showSnackBar(
-                          const SnackBar(
-                            content: Text('Cash advance record deleted'),
-                            backgroundColor: Colors.redAccent,
-                          ),
-                        );
-                      },
-                      child: const Text('Delete'),
-                    ),
-                  ],
-                ),
+                confirmLabel: 'Delete',
+                icon: Icons.delete_outline,
+                isDanger: true,
               );
+              if (!confirmed) return;
+              data.deleteEmployeePayout(p.id);
+              if (mounted) {
+                setState(() {});
+                AppSnackbar.showError(context, 'Cash advance record deleted.');
+              }
             },
           ),
         ],
@@ -3352,35 +3145,21 @@ class _ModuleScreenState extends State<ModuleScreen> {
     );
   }
 
-  void _confirmDeleteEmployee(AppData data, Employee emp) {
-    showDialog(
+  Future<void> _confirmDeleteEmployee(AppData data, Employee emp) async {
+    final confirmed = await showConfirmDialog(
       context: context,
-      builder: (ctx) => AlertDialog(
-        title: const Text('Delete Employee'),
-        content: Text('Are you sure you want to remove ${emp.name}?'),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(ctx),
-            child: const Text('Cancel'),
-          ),
-          FilledButton(
-            style: FilledButton.styleFrom(backgroundColor: Colors.redAccent),
-            onPressed: () {
-              data.removeEmployee(emp);
-              Navigator.pop(ctx);
-              setState(() {});
-              ScaffoldMessenger.of(context).showSnackBar(
-                SnackBar(
-                  content: Text('${emp.name} removed'),
-                  backgroundColor: Colors.redAccent,
-                ),
-              );
-            },
-            child: const Text('Delete'),
-          ),
-        ],
-      ),
+      title: 'Delete employee?',
+      message: 'Are you sure you want to remove ${emp.name}?',
+      confirmLabel: 'Delete',
+      icon: Icons.delete_outline,
+      isDanger: true,
     );
+    if (!confirmed) return;
+    data.removeEmployee(emp);
+    if (mounted) {
+      setState(() {});
+      AppSnackbar.showError(context, '${emp.name} removed.');
+    }
   }
 
   Widget _buildJobItem(CustomerBooking booking, ServiceItem service) {
@@ -3390,7 +3169,7 @@ class _ModuleScreenState extends State<ModuleScreen> {
         padding: const EdgeInsets.all(10),
         decoration: BoxDecoration(
           color: AppColors.paper,
-          borderRadius: BorderRadius.circular(8),
+          borderRadius: BorderRadius.circular(AppRadius.r12),
           border: Border.all(color: AppColors.border),
         ),
         child: Row(
@@ -3402,17 +3181,11 @@ class _ModuleScreenState extends State<ModuleScreen> {
                 children: [
                   Text(
                     booking.customerName,
-                    style: const TextStyle(
-                      fontWeight: FontWeight.w700,
-                      fontSize: 13,
-                    ),
+                    style: Theme.of(context).textTheme.titleSmall,
                   ),
                   Text(
                     '${service.name} • ${booking.vehicleDisplay}',
-                    style: const TextStyle(
-                      color: AppColors.muted,
-                      fontSize: 12,
-                    ),
+                    style: Theme.of(context).textTheme.bodySmall,
                   ),
                 ],
               ),
@@ -3420,28 +3193,26 @@ class _ModuleScreenState extends State<ModuleScreen> {
             Column(
               crossAxisAlignment: CrossAxisAlignment.end,
               children: [
-                Text(
-                  '₱${service.employeeShare.toCurrency()}',
-                  style: const TextStyle(
-                    fontWeight: FontWeight.w700,
-                    fontSize: 13,
+                MoneyText(
+                  service.employeeShare,
+                  style: Theme.of(context).textTheme.titleSmall?.copyWith(
                     color: AppColors.burgundy,
                   ),
                 ),
                 const SizedBox(height: 4),
                 InkWell(
                   onTap: () => _openEditJobPayStatusDialog(booking, service),
-                  borderRadius: BorderRadius.circular(4),
+                  borderRadius: BorderRadius.circular(AppRadius.pill),
                   child: Container(
                     padding: const EdgeInsets.symmetric(
-                      horizontal: 8,
-                      vertical: 3,
+                      horizontal: AppSpacing.sm,
+                      vertical: AppSpacing.xs,
                     ),
                     decoration: BoxDecoration(
                       color: service.commissionPaid
-                          ? AppColors.success.withValues(alpha: 0.12)
-                          : AppColors.burgundy.withValues(alpha: 0.12),
-                      borderRadius: BorderRadius.circular(4),
+                          ? AppColors.successBg
+                          : AppColors.softBurgundy,
+                      borderRadius: BorderRadius.circular(AppRadius.pill),
                       border: Border.all(
                         color: service.commissionPaid
                             ? AppColors.success
@@ -3466,13 +3237,13 @@ class _ModuleScreenState extends State<ModuleScreen> {
                           service.commissionPaid
                               ? 'Paid (Edit)'
                               : 'Unpaid (Pay)',
-                          style: TextStyle(
-                            fontSize: 10,
-                            fontWeight: FontWeight.w700,
-                            color: service.commissionPaid
-                                ? AppColors.success
-                                : AppColors.burgundy,
-                          ),
+                          style: Theme.of(context).textTheme.labelSmall
+                              ?.copyWith(
+                                fontWeight: FontWeight.w700,
+                                color: service.commissionPaid
+                                    ? AppColors.successText
+                                    : AppColors.burgundy,
+                              ),
                         ),
                       ],
                     ),
@@ -3486,31 +3257,34 @@ class _ModuleScreenState extends State<ModuleScreen> {
     );
   }
 
-  Widget _metricBox(String label, String value, Color valueColor) {
+  Widget _employeeStatTile(String label, String value, Color valueColor) {
     return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
       decoration: BoxDecoration(
-        color: AppColors.paper,
-        borderRadius: BorderRadius.circular(6),
-        border: Border.all(color: AppColors.border),
+        color: AppColors.background,
+        borderRadius: BorderRadius.circular(AppRadius.r16),
       ),
       child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Text(
             label,
-            style: const TextStyle(
-              fontSize: 10,
-              color: AppColors.muted,
-              fontWeight: FontWeight.w600,
+            style: Theme.of(context).textTheme.labelSmall?.copyWith(
+              fontWeight: FontWeight.w500,
             ),
           ),
           const SizedBox(height: 2),
-          Text(
-            value,
-            style: TextStyle(
-              fontSize: 13,
-              color: valueColor,
-              fontWeight: FontWeight.w800,
+          FittedBox(
+            fit: BoxFit.scaleDown,
+            alignment: Alignment.centerLeft,
+            child: Text(
+              value,
+              maxLines: 1,
+              style: Theme.of(context).textTheme.titleMedium?.copyWith(
+                color: valueColor,
+                fontWeight: FontWeight.w800,
+                fontFeatures: const [FontFeature.tabularFigures()],
+              ),
             ),
           ),
         ],
@@ -3521,128 +3295,217 @@ class _ModuleScreenState extends State<ModuleScreen> {
   // --- 4. MATERIAL RECORDS VIEW (Renamed from Materials Inventory) ---
   Widget _buildMaterialsView(AppData data) {
     if (data.materials.isEmpty) {
-      return Center(
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            const Icon(
-              Icons.inventory_2_outlined,
-              size: 48,
-              color: AppColors.muted,
-            ),
-            const SizedBox(height: 8),
-            const Text(
-              'No material records yet.\nTap "+ Add Material Record" to add items.',
-              textAlign: TextAlign.center,
-              style: TextStyle(color: AppColors.muted),
-            ),
-          ],
-        ),
+      return const EmptyState(
+        icon: Icons.inventory_2_outlined,
+        title: 'No material records yet',
+        hint: 'Tap "+ Add material record" to add supplies and receipts.',
       );
     }
 
+    final totalItems = data.materials.fold<int>(0, (s, m) => s + m.quantity);
+    final theme = Theme.of(context);
+
     return ListView.separated(
-      padding: const EdgeInsets.fromLTRB(16, 12, 16, 80),
-      itemCount: data.materials.length,
-      separatorBuilder: (_, index) => const SizedBox(height: 10),
+      padding: const EdgeInsets.fromLTRB(
+        AppSpacing.xl,
+        AppSpacing.md,
+        AppSpacing.xl,
+        100,
+      ),
+      itemCount: data.materials.length + 1,
+      separatorBuilder: (_, index) => const SizedBox(height: AppSpacing.md),
       itemBuilder: (context, index) {
-        final mat = data.materials[index];
-        return Card(
-          elevation: 0,
-          shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(12),
-            side: const BorderSide(color: AppColors.border),
-          ),
-          child: ListTile(
-            onTap: () => _viewMaterialDetail(mat),
-            leading: mat.receiptPath != null
-                ? GestureDetector(
-                    onTap: () => _viewPhoto(mat.receiptPath!),
-                    child: ClipRRect(
-                      borderRadius: BorderRadius.circular(8),
-                      child: Image.file(
-                        File(mat.receiptPath!),
-                        width: 48,
-                        height: 48,
-                        fit: BoxFit.cover,
-                        errorBuilder: (context, error, stackTrace) =>
-                            CircleAvatar(
-                              backgroundColor: AppColors.burgundyLight,
-                              child: const Icon(
-                                Icons.inventory_2,
-                                color: AppColors.burgundy,
-                              ),
-                            ),
-                      ),
-                    ),
-                  )
-                : CircleAvatar(
-                    backgroundColor: AppColors.burgundyLight,
-                    child: const Icon(
-                      Icons.inventory_2,
-                      color: AppColors.burgundy,
-                    ),
-                  ),
-            title: Text(
-              mat.name,
-              style: const TextStyle(fontWeight: FontWeight.w700),
-            ),
-            subtitle: Text(
-              'Items: ${mat.items.isNotEmpty ? mat.items.length : mat.quantity} • Overall: ₱${mat.totalExpense.toCurrency()}\n'
-              '${mat.receiptPath != null ? '📷 Photo attached (tap to view)' : 'No photo'}',
-            ),
-            isThreeLine: true,
-            trailing: PopupMenuButton<String>(
-              onSelected: (action) {
-                if (action == 'view') {
-                  _viewMaterialDetail(mat);
-                } else if (action == 'edit') {
-                  _editMaterial(mat);
-                } else if (action == 'delete') {
-                  _confirmDeleteMaterial(data, mat);
-                }
-              },
-              itemBuilder: (_) => const [
-                PopupMenuItem(
-                  value: 'view',
-                  child: Row(
-                    children: [
-                      Icon(
-                        Icons.visibility_outlined,
-                        size: 18,
-                        color: AppColors.ink,
-                      ),
-                      SizedBox(width: 8),
-                      Text('View'),
-                    ],
-                  ),
+        if (index == 0) {
+          return AppCard(
+            color: AppColors.cream,
+            borderColor: Colors.transparent,
+            child: Row(
+              children: [
+                const Icon(
+                  Icons.inventory_2_outlined,
+                  color: AppColors.burgundy,
+                  size: 22,
                 ),
-                PopupMenuItem(
-                  value: 'edit',
-                  child: Row(
+                const SizedBox(width: AppSpacing.md),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      Icon(Icons.edit_outlined, size: 18, color: AppColors.ink),
-                      SizedBox(width: 8),
-                      Text('Edit'),
-                    ],
-                  ),
-                ),
-                PopupMenuItem(
-                  value: 'delete',
-                  child: Row(
-                    children: [
-                      Icon(
-                        Icons.delete_outline,
-                        size: 18,
-                        color: Colors.redAccent,
+                      Text(
+                        '$totalItems items in stock',
+                        style: theme.textTheme.titleMedium,
                       ),
-                      SizedBox(width: 8),
-                      Text('Delete', style: TextStyle(color: Colors.redAccent)),
+                      Text(
+                        'Track supplies, purchases, and receipts.',
+                        style: theme.textTheme.bodySmall,
+                      ),
                     ],
                   ),
                 ),
               ],
             ),
+          );
+        }
+
+        final mat = data.materials[index - 1];
+        return AppCard(
+          onTap: () => _viewMaterialDetail(mat),
+          padding: const EdgeInsets.fromLTRB(16, 14, 8, 14),
+          child: Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              mat.receiptPath != null
+                  ? GestureDetector(
+                      onTap: () => _viewPhoto(mat.receiptPath!),
+                      child: ClipRRect(
+                        borderRadius: BorderRadius.circular(AppRadius.r12),
+                        child: kIsWeb
+                            ? Container(
+                                width: 48,
+                                height: 48,
+                                color: AppColors.cream,
+                                child: const Icon(
+                                  Icons.receipt_long_outlined,
+                                  color: AppColors.burgundy,
+                                ),
+                              )
+                            : Image.file(
+                                File(mat.receiptPath!),
+                                width: 48,
+                                height: 48,
+                                fit: BoxFit.cover,
+                                errorBuilder: (context, error, stackTrace) =>
+                                    Container(
+                                      width: 48,
+                                      height: 48,
+                                      color: AppColors.cream,
+                                      child: const Icon(
+                                        Icons.receipt_long_outlined,
+                                        color: AppColors.burgundy,
+                                      ),
+                                    ),
+                              ),
+                      ),
+                    )
+                  : Container(
+                      width: 48,
+                      height: 48,
+                      decoration: BoxDecoration(
+                        color: AppColors.cream,
+                        borderRadius: BorderRadius.circular(AppRadius.r12),
+                      ),
+                      child: const Icon(
+                        Icons.receipt_long_outlined,
+                        color: AppColors.burgundy,
+                      ),
+                    ),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      mat.name,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: theme.textTheme.titleSmall,
+                    ),
+                    const SizedBox(height: 2),
+                    Text(
+                      mat.supplier.isNotEmpty
+                          ? mat.supplier
+                          : 'Supplier not provided',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: theme.textTheme.bodySmall,
+                    ),
+                    const SizedBox(height: 2),
+                    Text(
+                      '${mat.items.isNotEmpty ? mat.items.length : mat.quantity} items',
+                      style: theme.textTheme.bodySmall?.copyWith(
+                        color: AppColors.inkWarm,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                    const SizedBox(height: 8),
+                    Row(
+                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                      children: [
+                        MoneyText(
+                          mat.totalExpense,
+                          style: theme.textTheme.titleMedium?.copyWith(
+                            color: AppColors.burgundy,
+                          ),
+                        ),
+                        Text(
+                          _formatDate(mat.datePurchased),
+                          style: theme.textTheme.bodySmall,
+                        ),
+                      ],
+                    ),
+                  ],
+                ),
+              ),
+              PopupMenuButton<String>(
+                tooltip: 'Material options',
+                onSelected: (action) {
+                  if (action == 'view') {
+                    _viewMaterialDetail(mat);
+                  } else if (action == 'edit') {
+                    _editMaterial(mat);
+                  } else if (action == 'delete') {
+                    _confirmDeleteMaterial(data, mat);
+                  }
+                },
+                itemBuilder: (_) => const [
+                  PopupMenuItem(
+                    value: 'view',
+                    child: Row(
+                      children: [
+                        Icon(
+                          Icons.visibility_outlined,
+                          size: 18,
+                          color: AppColors.inkWarm,
+                        ),
+                        SizedBox(width: 8),
+                        Text('View'),
+                      ],
+                    ),
+                  ),
+                  PopupMenuItem(
+                    value: 'edit',
+                    child: Row(
+                      children: [
+                        Icon(
+                          Icons.edit_outlined,
+                          size: 18,
+                          color: AppColors.inkWarm,
+                        ),
+                        SizedBox(width: 8),
+                        Text('Edit'),
+                      ],
+                    ),
+                  ),
+                  PopupMenuItem(
+                    value: 'delete',
+                    child: Row(
+                      children: [
+                        Icon(
+                          Icons.delete_outline,
+                          size: 18,
+                          color: AppColors.danger,
+                        ),
+                        SizedBox(width: 8),
+                        Text(
+                          'Delete',
+                          style: TextStyle(color: AppColors.danger),
+                        ),
+                      ],
+                    ),
+                  ),
+                ],
+              ),
+            ],
           ),
         );
       },
@@ -3715,537 +3578,463 @@ class _ModuleScreenState extends State<ModuleScreen> {
     return Column(
       children: [
         Padding(
-          padding: const EdgeInsets.fromLTRB(16, 12, 16, 8),
-          child: TextField(
+          padding: const EdgeInsets.fromLTRB(
+            AppSpacing.xl,
+            AppSpacing.md,
+            AppSpacing.xl,
+            AppSpacing.sm,
+          ),
+          child: AppSearchBar(
             controller: searchController,
-            decoration: InputDecoration(
-              hintText: 'Search archived customer, vehicle, service...',
-              prefixIcon: const Icon(Icons.search),
-              suffixIcon: searchController.text.isNotEmpty
-                  ? IconButton(
-                      icon: const Icon(Icons.clear),
-                      onPressed: () {
-                        searchController.clear();
-                        setState(() {});
-                      },
-                    )
-                  : null,
-            ),
+            hintText: 'Search archived customer, vehicle, service...',
             onChanged: (_) => setState(() {}),
           ),
         ),
-        SizedBox(
-          width: double.infinity,
-          child: SingleChildScrollView(
-            scrollDirection: Axis.horizontal,
-            physics: const BouncingScrollPhysics(),
-            padding: const EdgeInsets.symmetric(horizontal: 16),
+        Padding(
+          padding: const EdgeInsets.symmetric(horizontal: AppSpacing.xl),
+          child: Container(
+            padding: const EdgeInsets.all(AppSpacing.xs),
+            decoration: BoxDecoration(
+              color: Colors.white,
+              borderRadius: BorderRadius.circular(AppRadius.r20),
+              border: Border.all(color: AppColors.border),
+            ),
             child: Row(
               children: [
-                _buildArchiveCategoryFilterChip('Customer & Services'),
-                const SizedBox(width: 8),
+                _buildArchiveCategoryFilterChip('Customers & Services'),
                 _buildArchiveCategoryFilterChip('Payments'),
-                const SizedBox(width: 8),
-                _buildArchiveCategoryFilterChip('Employees Pays'),
+                _buildArchiveCategoryFilterChip('Employee Payouts'),
               ],
             ),
           ),
         ),
-        const SizedBox(height: 8),
-        SizedBox(
-          width: double.infinity,
-          child: SingleChildScrollView(
-            scrollDirection: Axis.horizontal,
-            physics: const BouncingScrollPhysics(),
-            padding: const EdgeInsets.symmetric(horizontal: 16),
-            child: Row(
-              children: [
-                _buildArchiveDateFilterChip('All'),
-                const SizedBox(width: 8),
-                _buildArchiveDateFilterChip('Today'),
-                const SizedBox(width: 8),
-                _buildArchiveDateFilterChip('This Week'),
-                const SizedBox(width: 8),
-                _buildArchiveDateFilterChip('This Month'),
-                const SizedBox(width: 8),
-                if (_archiveDateRange != null)
-                  _buildArchiveDateFilterChip('Custom'),
-                IconButton(
-                  icon: const Icon(Icons.date_range, color: AppColors.burgundy),
-                  onPressed: () async {
-                    final range = await showDateRangePicker(
-                      context: context,
-                      firstDate: DateTime(2020),
-                      lastDate: DateTime(2030),
-                      initialDateRange: _archiveDateRange,
-                      builder: (context, child) {
-                        return Theme(
-                          data: Theme.of(context).copyWith(
-                            colorScheme: const ColorScheme.light(
-                              primary: AppColors.burgundy,
-                              onPrimary: Colors.white,
-                              onSurface: AppColors.ink,
-                            ),
-                          ),
-                          child: child!,
-                        );
-                      },
-                    );
-                    if (range != null) {
-                      setState(() {
-                        _archiveDateRange = range;
-                        _archiveDateFilter = 'Custom';
-                      });
+        const SizedBox(height: AppSpacing.sm),
+        Padding(
+          padding: const EdgeInsets.symmetric(horizontal: AppSpacing.xl),
+          child: Row(
+            children: [
+              Expanded(
+                child: AppFilterChips<String>(
+                  selected: _archiveDateFilter,
+                  onSelected: (val) => setState(() {
+                    _archiveDateFilter = val;
+                    if (val != 'Custom') {
+                      _archiveDateRange = null;
                     }
-                  },
+                  }),
+                  items: [
+                    const AppFilterChipItem(value: 'All', label: 'All'),
+                    const AppFilterChipItem(value: 'Today', label: 'Today'),
+                    const AppFilterChipItem(
+                      value: 'This Week',
+                      label: 'This Week',
+                    ),
+                    const AppFilterChipItem(
+                      value: 'This Month',
+                      label: 'This Month',
+                    ),
+                    if (_archiveDateRange != null)
+                      const AppFilterChipItem(value: 'Custom', label: 'Custom'),
+                  ],
                 ),
-              ],
-            ),
+              ),
+              IconButton(
+                tooltip: 'Select custom date range',
+                icon: const Icon(Icons.date_range, color: AppColors.burgundy),
+                onPressed: () async {
+                  final range = await showDateRangePicker(
+                    context: context,
+                    firstDate: DateTime(2020),
+                    lastDate: DateTime(2030),
+                    initialDateRange: _archiveDateRange,
+                    builder: (context, child) {
+                      return Theme(
+                        data: Theme.of(context).copyWith(
+                          colorScheme: const ColorScheme.light(
+                            primary: AppColors.burgundy,
+                            onPrimary: Colors.white,
+                            onSurface: AppColors.inkWarm,
+                          ),
+                        ),
+                        child: child!,
+                      );
+                    },
+                  );
+                  if (range != null) {
+                    setState(() {
+                      _archiveDateRange = range;
+                      _archiveDateFilter = 'Custom';
+                    });
+                  }
+                },
+              ),
+            ],
           ),
         ),
-        const SizedBox(height: 8),
+        const SizedBox(height: AppSpacing.sm),
         Expanded(
-          child: (_archiveCategoryFilter == 'Employees Pays' ? payoutItems.isEmpty : items.isEmpty)
-              ? Center(
-                  child: Column(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      const Icon(
-                        Icons.archive_outlined,
-                        size: 48,
-                        color: AppColors.muted,
-                      ),
-                      const SizedBox(height: 8),
-                      Text(
-                        _archiveDateFilter == 'All'
-                            ? 'No archived records yet'
-                            : 'No archived records for $_archiveDateFilter',
-                        style: const TextStyle(color: AppColors.muted),
-                      ),
-                    ],
-                  ),
+          child: (_archiveCategoryFilter == 'Employee Payouts' ? payoutItems.isEmpty : items.isEmpty)
+              ? EmptyState(
+                  icon: Icons.archive_outlined,
+                  title: _archiveDateFilter == 'All'
+                      ? 'No archived records yet'
+                      : 'No archived records for $_archiveDateFilter',
+                  hint: 'Completed and archived records will appear here.',
                 )
               : ListView.separated(
-                  padding: const EdgeInsets.fromLTRB(16, 8, 16, 80),
-                  itemCount: _archiveCategoryFilter == 'Employees Pays' ? payoutItems.length : items.length,
-                  separatorBuilder: (_, index) => const SizedBox(height: 10),
+                  padding: const EdgeInsets.fromLTRB(
+                    AppSpacing.xl,
+                    AppSpacing.sm,
+                    AppSpacing.xl,
+                    100,
+                  ),
+                  itemCount: _archiveCategoryFilter == 'Employee Payouts' ? payoutItems.length : items.length,
+                  separatorBuilder: (_, index) =>
+                      const SizedBox(height: AppSpacing.md),
                   itemBuilder: (context, index) {
-                    if (_archiveCategoryFilter == 'Employees Pays') {
+                    final theme = Theme.of(context);
+                    if (_archiveCategoryFilter == 'Employee Payouts') {
                       final payout = payoutItems[index];
                       final isArchivedAdvance = payout.isAdvance && payout.isArchived;
-                      return Card(
-                        elevation: 0,
-                        shape: RoundedRectangleBorder(
-                          borderRadius: BorderRadius.circular(12),
-                          side: const BorderSide(color: AppColors.border),
-                        ),
-                        child: Padding(
-                          padding: const EdgeInsets.all(14),
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Row(
-                                children: [
-                                  Expanded(
-                                    child: Column(
-                                      crossAxisAlignment: CrossAxisAlignment.start,
-                                      children: [
-                                        Text(
-                                          payout.employeeName,
-                                          style: const TextStyle(
-                                            fontWeight: FontWeight.w800,
-                                            fontSize: 16,
-                                            color: AppColors.ink,
-                                          ),
-                                        ),
-                                        Text(
-                                          '${isArchivedAdvance ? 'Archived Cash Advance' : 'Commission Payout'}: ${_formatDate(payout.date)}',
-                                          style: const TextStyle(
-                                            fontSize: 12,
-                                            color: AppColors.muted,
-                                          ),
-                                        ),
-                                      ],
-                                    ),
-                                  ),
-                                  Container(
-                                    padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
-                                    decoration: BoxDecoration(
-                                      color: isArchivedAdvance
-                                          ? AppColors.warning.withValues(alpha: 0.15)
-                                          : AppColors.success.withValues(alpha: 0.15),
-                                      borderRadius: BorderRadius.circular(6),
-                                    ),
-                                    child: Text(
-                                      isArchivedAdvance ? 'Cash Advance' : 'Payout',
-                                      style: TextStyle(
-                                        fontSize: 11,
-                                        fontWeight: FontWeight.w700,
-                                        color: isArchivedAdvance
-                                            ? const Color(0xffb45309)
-                                            : AppColors.success,
+                      return AppCard(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Row(
+                              children: [
+                                Expanded(
+                                  child: Column(
+                                    crossAxisAlignment: CrossAxisAlignment.start,
+                                    children: [
+                                      Text(
+                                        payout.employeeName,
+                                        style: theme.textTheme.titleMedium,
                                       ),
+                                      Text(
+                                        '${isArchivedAdvance ? 'Archived Cash Advance' : 'Commission Payout'}: ${_formatDate(payout.date)}',
+                                        style: theme.textTheme.bodySmall,
+                                      ),
+                                    ],
+                                  ),
+                                ),
+                                Container(
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: AppSpacing.sm,
+                                    vertical: AppSpacing.xs,
+                                  ),
+                                  decoration: BoxDecoration(
+                                    color: isArchivedAdvance
+                                        ? AppColors.warningBg
+                                        : AppColors.successBg,
+                                    borderRadius: BorderRadius.circular(
+                                      AppRadius.pill,
                                     ),
                                   ),
-                                ],
-                              ),
-                              const Divider(height: 16),
-                              if (payout.notes.isNotEmpty)
-                                Padding(
-                                  padding: const EdgeInsets.only(bottom: 8),
                                   child: Text(
-                                    payout.notes,
-                                    style: const TextStyle(fontSize: 12, color: AppColors.muted),
+                                    isArchivedAdvance ? 'Cash Advance' : 'Payout',
+                                    style: theme.textTheme.labelSmall?.copyWith(
+                                      fontWeight: FontWeight.w700,
+                                      color: isArchivedAdvance
+                                          ? AppColors.warningText
+                                          : AppColors.successText,
+                                    ),
                                   ),
                                 ),
-                              ...payout.paidServiceNames.map((name) => Padding(
-                                padding: const EdgeInsets.symmetric(vertical: 4),
-                                child: Row(
-                                  children: [
-                                    Icon(
-                                      isArchivedAdvance ? Icons.currency_exchange : Icons.check_circle,
-                                      size: 14,
-                                      color: isArchivedAdvance ? const Color(0xffb45309) : AppColors.success,
-                                    ),
-                                    const SizedBox(width: 8),
-                                    Expanded(
-                                      child: Text(
-                                        name,
-                                        style: const TextStyle(fontSize: 13, color: AppColors.ink),
-                                      ),
-                                    ),
-                                  ],
+                              ],
+                            ),
+                            const Divider(height: AppSpacing.lg),
+                            if (payout.notes.isNotEmpty)
+                              Padding(
+                                padding: const EdgeInsets.only(
+                                  bottom: AppSpacing.sm,
                                 ),
-                              )),
-                              const SizedBox(height: 10),
-                              Row(
-                                mainAxisAlignment: MainAxisAlignment.end,
+                                child: Text(
+                                  payout.notes,
+                                  style: theme.textTheme.bodySmall,
+                                ),
+                              ),
+                            ...payout.paidServiceNames.map((name) => Padding(
+                              padding: const EdgeInsets.symmetric(
+                                vertical: AppSpacing.xs,
+                              ),
+                              child: Row(
                                 children: [
-                                  Text(
-                                    '${isArchivedAdvance ? 'Amount' : 'Paid'}: ₱${payout.amount.toCurrency()}',
-                                    style: TextStyle(
-                                      fontWeight: FontWeight.w800,
-                                      color: isArchivedAdvance ? const Color(0xffb45309) : AppColors.burgundy,
-                                      fontSize: 14,
+                                  Icon(
+                                    isArchivedAdvance
+                                        ? Icons.currency_exchange
+                                        : Icons.check_circle,
+                                    size: 16,
+                                    color: isArchivedAdvance
+                                        ? AppColors.warningText
+                                        : AppColors.successText,
+                                  ),
+                                  const SizedBox(width: AppSpacing.sm),
+                                  Expanded(
+                                    child: Text(
+                                      name,
+                                      style: theme.textTheme.bodyMedium,
                                     ),
                                   ),
                                 ],
                               ),
-                            ],
-                          ),
+                            )),
+                            const SizedBox(height: AppSpacing.md),
+                            Row(
+                              mainAxisAlignment: MainAxisAlignment.end,
+                              children: [
+                                Text(
+                                  '${isArchivedAdvance ? 'Amount' : 'Paid'}: ',
+                                  style: theme.textTheme.titleSmall?.copyWith(
+                                    color: isArchivedAdvance
+                                        ? AppColors.warningText
+                                        : AppColors.burgundy,
+                                  ),
+                                ),
+                                MoneyText(
+                                  payout.amount,
+                                  style: theme.textTheme.titleSmall?.copyWith(
+                                    color: isArchivedAdvance
+                                        ? AppColors.warningText
+                                        : AppColors.burgundy,
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ],
                         ),
                       );
                     }
-
 
                     final booking = items[index];
                     final dt = booking.completedAt ?? booking.createdAt;
-                    
+
                     if (_archiveCategoryFilter == 'Payments') {
-                      return Card(
-                        elevation: 0,
-                        shape: RoundedRectangleBorder(
-                          borderRadius: BorderRadius.circular(12),
-                          side: const BorderSide(color: AppColors.border),
-                        ),
-                        child: Padding(
-                          padding: const EdgeInsets.all(14),
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Row(
-                                children: [
-                                  CircleAvatar(
-                                    radius: 18,
-                                    backgroundColor: AppColors.success.withValues(alpha: 0.15),
-                                    child: const Icon(
-                                      Icons.payments_outlined,
-                                      size: 20,
-                                      color: AppColors.success,
-                                    ),
+                      return AppCard(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Row(
+                              children: [
+                                const CircleAvatar(
+                                  radius: 18,
+                                  backgroundColor: AppColors.successBg,
+                                  child: Icon(
+                                    Icons.payments_outlined,
+                                    size: 20,
+                                    color: AppColors.successText,
                                   ),
-                                  const SizedBox(width: 10),
-                                  Expanded(
-                                    child: Column(
-                                      crossAxisAlignment: CrossAxisAlignment.start,
-                                      children: [
-                                        Text(
-                                          booking.customerName,
-                                          style: const TextStyle(
-                                            fontWeight: FontWeight.w800,
-                                            fontSize: 15,
-                                          ),
-                                        ),
-                                        Text(
-                                          '${booking.vehicleDisplay} • Archived: ${_formatDate(dt)}',
-                                          style: const TextStyle(
-                                            color: AppColors.muted,
-                                            fontSize: 12,
-                                          ),
-                                          overflow: TextOverflow.ellipsis,
-                                        ),
-                                      ],
-                                    ),
-                                  ),
-                                  StatusBadge('Paid'),
-                                ],
-                              ),
-                              const Divider(height: 16),
-                              Row(
-                                mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                                children: [
-                                  Text(
-                                    'Paid: ₱${booking.actualAmountPaid.toCurrency()} / ₱${booking.totalAmount.toCurrency()}',
-                                    style: const TextStyle(
-                                      fontSize: 12,
-                                      fontWeight: FontWeight.w700,
-                                      color: AppColors.success,
-                                    ),
-                                  ),
-                                ],
-                              ),
-                              const SizedBox(height: 10),
-                              Row(
-                                children: [
-                                  Expanded(
-                                    child: OutlinedButton.icon(
-                                      onPressed: () => Navigator.push(
-                                        context,
-                                        MaterialPageRoute(
-                                          builder: (_) =>
-                                              ReceiptScreen(booking: booking),
-                                        ),
+                                ),
+                                const SizedBox(width: AppSpacing.md),
+                                Expanded(
+                                  child: Column(
+                                    crossAxisAlignment: CrossAxisAlignment.start,
+                                    children: [
+                                      Text(
+                                        booking.customerName,
+                                        style: theme.textTheme.titleMedium,
                                       ),
-                                      icon: const Icon(
-                                        Icons.receipt_long_outlined,
-                                        size: 14,
-                                      ),
-                                      label: const Text(
-                                        'View Receipt',
-                                        style: TextStyle(
-                                          fontSize: 11,
-                                          fontWeight: FontWeight.w700,
-                                        ),
+                                      Text(
+                                        '${booking.vehicleDisplay} • Archived: ${_formatDate(dt)}',
+                                        style: theme.textTheme.bodySmall,
                                         overflow: TextOverflow.ellipsis,
                                       ),
-                                      style: OutlinedButton.styleFrom(
-                                        visualDensity: VisualDensity.compact,
-                                        padding: const EdgeInsets.symmetric(
-                                          horizontal: 6,
-                                          vertical: 0,
-                                        ),
-                                        minimumSize: const Size(0, 32),
-                                      ),
-                                    ),
+                                    ],
                                   ),
-                                ],
+                                ),
+                                StatusBadge('Paid'),
+                              ],
+                            ),
+                            const Divider(height: AppSpacing.lg),
+                            Row(
+                              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                              children: [
+                                Text(
+                                  'Paid: ₱${booking.actualAmountPaid.toCurrency()} / ₱${booking.totalAmount.toCurrency()}',
+                                  style: theme.textTheme.labelMedium?.copyWith(
+                                    fontWeight: FontWeight.w700,
+                                    color: AppColors.successText,
+                                    fontFeatures: const [
+                                      FontFeature.tabularFigures(),
+                                    ],
+                                  ),
+                                ),
+                              ],
+                            ),
+                            const SizedBox(height: AppSpacing.md),
+                            OutlinedButton.icon(
+                              onPressed: () => Navigator.push(
+                                context,
+                                MaterialPageRoute(
+                                  builder: (_) =>
+                                      ReceiptScreen(booking: booking),
+                                ),
                               ),
-                            ],
-                          ),
+                              icon: const Icon(
+                                Icons.receipt_long_outlined,
+                                size: 18,
+                              ),
+                              label: const Text('View receipt'),
+                            ),
+                          ],
                         ),
                       );
                     }
 
-                    // Customer & Services
-                    return Card(
-                      elevation: 0,
-                      shape: RoundedRectangleBorder(
-                        borderRadius: BorderRadius.circular(12),
-                        side: const BorderSide(color: AppColors.border),
-                      ),
-                      child: InkWell(
-                        borderRadius: BorderRadius.circular(12),
-                        onTap: () => _openServiceDetails(booking),
-                        child: Padding(
-                          padding: const EdgeInsets.all(14),
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
+                    // Customers & Services
+                    return AppCard(
+                      onTap: () => _openServiceDetails(booking),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Row(
                             children: [
-                              Row(
-                                children: [
-                                  Expanded(
-                                    child: Text(
-                                      booking.customerName,
-                                      style: const TextStyle(
-                                        fontWeight: FontWeight.w800,
-                                        fontSize: 16,
-                                        color: AppColors.ink,
-                                      ),
-                                    ),
-                                  ),
-                                  Container(
-                                    padding: const EdgeInsets.symmetric(
-                                      horizontal: 8,
-                                      vertical: 3,
-                                    ),
-                                    decoration: BoxDecoration(
-                                      color: Colors.blueGrey.withValues(
-                                        alpha: 0.12,
-                                      ),
-                                      borderRadius: BorderRadius.circular(6),
-                                      border: Border.all(
-                                        color: Colors.blueGrey,
-                                        width: 0.8,
-                                      ),
-                                    ),
-                                    child: const Row(
-                                      mainAxisSize: MainAxisSize.min,
-                                      children: [
-                                        Icon(
-                                          Icons.archive_outlined,
-                                          size: 12,
-                                          color: Colors.blueGrey,
-                                        ),
-                                        SizedBox(width: 4),
-                                        Text(
-                                          'Archived',
-                                          style: TextStyle(
-                                            color: Colors.blueGrey,
-                                            fontWeight: FontWeight.w700,
-                                            fontSize: 11,
-                                          ),
-                                        ),
-                                      ],
-                                    ),
-                                  ),
-                                ],
-                              ),
-                              const SizedBox(height: 4),
-                              Row(
-                                children: [
-                                  const Icon(
-                                    Icons.directions_car_outlined,
-                                    size: 15,
-                                    color: AppColors.muted,
-                                  ),
-                                  const SizedBox(width: 6),
-                                  Text(booking.vehicleDisplay, style: const TextStyle(
-                                      fontWeight: FontWeight.w600,
-                                      fontSize: 13,
-                                      color: AppColors.muted,
-                                    ),
-                                  ),
-                                  const Spacer(),
-                                  Text(
-                                    '₱${booking.totalAmount.toCurrency()}',
-                                    style: const TextStyle(
-                                      fontWeight: FontWeight.w800,
-                                      color: AppColors.burgundy,
-                                      fontSize: 15,
-                                    ),
-                                  ),
-                                ],
-                              ),
-                              const SizedBox(height: 2),
-                              Text(
-                                'Archived: ${_formatDate(dt)}',
-                                style: const TextStyle(
-                                  fontSize: 11,
-                                  color: AppColors.muted,
+                              Expanded(
+                                child: Text(
+                                  booking.customerName,
+                                  style: theme.textTheme.titleMedium,
                                 ),
                               ),
-                              const Divider(height: 18),
-                              Wrap(
-                                spacing: 6,
-                                runSpacing: 4,
-                                children: booking.services
-                                    .map(
-                                      (service) => Chip(
-                                        label: Text(
-                                          '${service.name} (${service.assignedEmployee.isNotEmpty ? service.assignedEmployee : "Unassigned"})',
-                                          style: const TextStyle(fontSize: 11),
-                                        ),
-                                        padding: EdgeInsets.zero,
-                                        visualDensity: VisualDensity.compact,
-                                        backgroundColor: AppColors.paper,
-                                        side: const BorderSide(
-                                          color: AppColors.border,
-                                        ),
-                                      ),
-                                    )
-                                    .toList(),
-                              ),
-                              const SizedBox(height: 10),
-                              Row(
-                                children: [
-                                  Text(
-                                    'Paid: ₱${booking.actualAmountPaid.toCurrency()}',
-                                    style: const TextStyle(
-                                      fontSize: 12,
-                                      fontWeight: FontWeight.w700,
-                                      color: AppColors.success,
-                                    ),
+                              Container(
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: AppSpacing.sm,
+                                  vertical: AppSpacing.xs,
+                                ),
+                                decoration: BoxDecoration(
+                                  color: AppColors.neutralBg,
+                                  borderRadius: BorderRadius.circular(
+                                    AppRadius.pill,
                                   ),
-                                  const Spacer(),
-                                  OutlinedButton.icon(
-                                    onPressed: () =>
-                                        _openServiceDetails(booking),
-                                    icon: const Icon(
-                                      Icons.visibility_outlined,
+                                  border: Border.all(color: AppColors.border),
+                                ),
+                                child: Row(
+                                  mainAxisSize: MainAxisSize.min,
+                                  children: [
+                                    const Icon(
+                                      Icons.archive_outlined,
                                       size: 14,
+                                      color: AppColors.mutedWarm,
                                     ),
-                                    label: const Text(
-                                      'View',
-                                      style: TextStyle(
-                                        fontSize: 11,
-                                        fontWeight: FontWeight.w700,
-                                      ),
+                                    const SizedBox(width: AppSpacing.xs),
+                                    Text(
+                                      'Archived',
+                                      style: theme.textTheme.labelSmall
+                                          ?.copyWith(
+                                            fontWeight: FontWeight.w700,
+                                            color: AppColors.mutedWarm,
+                                          ),
                                     ),
-                                    style: OutlinedButton.styleFrom(
-                                      visualDensity: VisualDensity.compact,
-                                      padding: const EdgeInsets.symmetric(
-                                        horizontal: 8,
-                                        vertical: 0,
-                                      ),
-                                      minimumSize: const Size(0, 30),
-                                    ),
-                                  ),
-                                  const SizedBox(width: 6),
-                                  FilledButton.tonalIcon(
-                                    onPressed: () =>
-                                        _confirmRestoreBooking(booking),
-                                    icon: const Icon(
-                                      Icons.unarchive_outlined,
-                                      size: 14,
-                                    ),
-                                    label: const Text(
-                                      'Restore',
-                                      style: TextStyle(
-                                        fontSize: 11,
-                                        fontWeight: FontWeight.w700,
-                                      ),
-                                    ),
-                                    style: FilledButton.styleFrom(
-                                      visualDensity: VisualDensity.compact,
-                                      padding: const EdgeInsets.symmetric(
-                                        horizontal: 8,
-                                        vertical: 0,
-                                      ),
-                                      minimumSize: const Size(0, 30),
-                                    ),
-                                  ),
-                                  const SizedBox(width: 6),
-                                  IconButton(
-                                    tooltip: 'Delete permanently',
-                                    icon: const Icon(
-                                      Icons.delete_outline,
-                                      size: 18,
-                                      color: Colors.redAccent,
-                                    ),
-                                    onPressed: () =>
-                                        _confirmDeleteCustomerBooking(booking),
-                                    visualDensity: VisualDensity.compact,
-                                    padding: EdgeInsets.zero,
-                                    constraints: const BoxConstraints(
-                                      minWidth: 32,
-                                      minHeight: 32,
-                                    ),
-                                  ),
-                                ],
+                                  ],
+                                ),
                               ),
                             ],
                           ),
-                        ),
+                          const SizedBox(height: AppSpacing.xs),
+                          Row(
+                            children: [
+                              const Icon(
+                                Icons.directions_car_outlined,
+                                size: 16,
+                                color: AppColors.mutedWarm,
+                              ),
+                              const SizedBox(width: AppSpacing.xs),
+                              Expanded(
+                                child: Text(
+                                  booking.vehicleDisplay,
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: theme.textTheme.bodySmall,
+                                ),
+                              ),
+                              const SizedBox(width: AppSpacing.sm),
+                              MoneyText(
+                                booking.totalAmount,
+                                style: theme.textTheme.titleMedium?.copyWith(
+                                  color: AppColors.burgundy,
+                                ),
+                              ),
+                            ],
+                          ),
+                          const SizedBox(height: 2),
+                          Text(
+                            'Archived: ${_formatDate(dt)}',
+                            style: theme.textTheme.labelSmall,
+                          ),
+                          const Divider(height: AppSpacing.lg),
+                          Wrap(
+                            spacing: AppSpacing.xs,
+                            runSpacing: AppSpacing.xs,
+                            children: booking.services
+                                .map(
+                                  (service) => Chip(
+                                    label: Text(
+                                      '${service.name} (${service.assignedEmployee.isNotEmpty ? service.assignedEmployee : "Unassigned"})',
+                                      style: theme.textTheme.labelSmall,
+                                    ),
+                                    padding: EdgeInsets.zero,
+                                    visualDensity: VisualDensity.compact,
+                                    backgroundColor: AppColors.paper,
+                                    side: const BorderSide(
+                                      color: AppColors.border,
+                                    ),
+                                  ),
+                                )
+                                .toList(),
+                          ),
+                          const SizedBox(height: AppSpacing.md),
+                          Row(
+                            children: [
+                              Text(
+                                'Paid: ₱${booking.actualAmountPaid.toCurrency()}',
+                                style: theme.textTheme.labelMedium?.copyWith(
+                                  fontWeight: FontWeight.w700,
+                                  color: AppColors.successText,
+                                  fontFeatures: const [
+                                    FontFeature.tabularFigures(),
+                                  ],
+                                ),
+                              ),
+                              const Spacer(),
+                              OutlinedButton(
+                                onPressed: () =>
+                                    _openServiceDetails(booking),
+                                style: OutlinedButton.styleFrom(
+                                  foregroundColor: AppColors.burgundy,
+                                  side: const BorderSide(
+                                    color: AppColors.border,
+                                  ),
+                                  minimumSize: const Size(0, 48),
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: AppSpacing.lg,
+                                  ),
+                                ),
+                                child: const Text('View'),
+                              ),
+                              const SizedBox(width: AppSpacing.sm),
+                              FilledButton(
+                                onPressed: () =>
+                                    _confirmRestoreBooking(booking),
+                                style: FilledButton.styleFrom(
+                                  minimumSize: const Size(0, 48),
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: AppSpacing.lg,
+                                  ),
+                                ),
+                                child: const Text('Restore'),
+                              ),
+                              const SizedBox(width: AppSpacing.xs),
+                              IconButton(
+                                tooltip: 'Delete permanently',
+                                icon: const Icon(
+                                  Icons.delete_outline,
+                                  size: 20,
+                                  color: AppColors.danger,
+                                ),
+                                onPressed: () =>
+                                    _confirmDeleteCustomerBooking(booking),
+                              ),
+                            ],
+                          ),
+                        ],
                       ),
                     );
                   },
@@ -4257,43 +4046,32 @@ class _ModuleScreenState extends State<ModuleScreen> {
 
   Widget _buildArchiveCategoryFilterChip(String label) {
     final isSelected = _archiveCategoryFilter == label;
-    return ChoiceChip(
-      label: Text(label),
-      selected: isSelected,
-      onSelected: (_) => setState(() => _archiveCategoryFilter = label),
-      selectedColor: AppColors.burgundyLight,
-      labelStyle: TextStyle(
-        color: isSelected ? AppColors.burgundy : AppColors.ink,
-        fontSize: 12,
-        fontWeight: isSelected ? FontWeight.w700 : FontWeight.w500,
-      ),
-      backgroundColor: Colors.white,
-      shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(20),
-        side: BorderSide(
-          color: isSelected ? AppColors.burgundy : AppColors.border,
-        ),
-      ),
-    );
-  }
-
-  Widget _buildArchiveDateFilterChip(String label) {
-    final isSelected = _archiveDateFilter == label;
-    return ChoiceChip(
-      label: Text(label),
-      selected: isSelected,
-      onSelected: (_) => setState(() => _archiveDateFilter = label),
-      selectedColor: AppColors.burgundyLight,
-      labelStyle: TextStyle(
-        color: isSelected ? AppColors.burgundy : AppColors.ink,
-        fontSize: 12,
-        fontWeight: isSelected ? FontWeight.w700 : FontWeight.w500,
-      ),
-      backgroundColor: Colors.white,
-      shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(20),
-        side: BorderSide(
-          color: isSelected ? AppColors.burgundy : AppColors.border,
+    final theme = Theme.of(context);
+    return Expanded(
+      child: GestureDetector(
+        onTap: () => setState(() => _archiveCategoryFilter = label),
+        child: AnimatedContainer(
+          duration: const Duration(milliseconds: 180),
+          constraints: const BoxConstraints(minHeight: 44),
+          alignment: Alignment.center,
+          padding: const EdgeInsets.symmetric(
+            horizontal: AppSpacing.sm,
+            vertical: AppSpacing.sm,
+          ),
+          decoration: BoxDecoration(
+            color: isSelected ? AppColors.inkWarm : Colors.transparent,
+            borderRadius: BorderRadius.circular(AppRadius.r16),
+          ),
+          child: Text(
+            label,
+            textAlign: TextAlign.center,
+            maxLines: 2,
+            overflow: TextOverflow.ellipsis,
+            style: theme.textTheme.labelMedium?.copyWith(
+              color: isSelected ? Colors.white : AppColors.mutedWarm,
+              fontWeight: isSelected ? FontWeight.w700 : FontWeight.w600,
+            ),
+          ),
         ),
       ),
     );
@@ -4367,19 +4145,21 @@ class _AddGenericRecordScreenState extends State<_AddGenericRecordScreen> {
     if (!_formKey.currentState!.validate()) return;
     final data = AppData.instance;
     if (widget.module == AppModule.employees) {
+      final cleanName = AppValidators.normalizePersonName(_name.text);
+      final cleanPhone = AppValidators.normalizePhMobile(_third.text);
       final employee = widget.employee;
       if (employee == null) {
         data.addEmployee(
           Employee(
-            name: _name.text.trim(),
+            name: cleanName,
             role: _selectedRole,
-            phone: _third.text.trim(),
+            phone: cleanPhone,
           ),
         );
       } else {
-        employee.name = _name.text.trim();
+        employee.name = cleanName;
         employee.role = _selectedRole;
-        employee.phone = _third.text.trim();
+        employee.phone = cleanPhone;
         data.updateEmployee(employee);
       }
     }
@@ -4388,70 +4168,112 @@ class _AddGenericRecordScreenState extends State<_AddGenericRecordScreen> {
 
   @override
   Widget build(BuildContext context) {
+    final theme = Theme.of(context);
     return Scaffold(
-      backgroundColor: AppColors.paper,
+      backgroundColor: AppColors.background,
       appBar: AppBar(
-        title: Text('${widget.employee != null ? 'Edit' : 'Add'} Employee'),
+        title: Text('${widget.employee != null ? 'Edit' : 'Add'} employee'),
         leading: IconButton(
-          icon: const Icon(Icons.arrow_back),
+          tooltip: 'Back',
+          icon: const Icon(Icons.arrow_back, color: AppColors.inkWarm),
           onPressed: () => Navigator.pop(context),
         ),
       ),
-      body: Form(
-        key: _formKey,
-        child: ListView(
-          padding: const EdgeInsets.all(18),
-          children: [
-            TextFormField(
-              controller: _name,
-              decoration: const InputDecoration(
-                labelText: 'Employee Full Name *',
-                hintText: 'e.g. Juan dela Cruz',
+      body: PageContainer(
+        maxWidth: 600,
+        child: Form(
+          key: _formKey,
+          autovalidateMode: AutovalidateMode.onUserInteraction,
+          child: ListView(
+            keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
+            padding: const EdgeInsets.all(AppSpacing.xl),
+            children: [
+              AppCard(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text('Employee details', style: theme.textTheme.titleMedium),
+                    const SizedBox(height: AppSpacing.lg),
+                    TextFormField(
+                      controller: _name,
+                      textCapitalization: TextCapitalization.words,
+                      textInputAction: TextInputAction.next,
+                      autofillHints: const [AutofillHints.name],
+                      decoration: const InputDecoration(
+                        labelText: 'Employee Full Name *',
+                        hintText: 'e.g. Juan dela Cruz',
+                        prefixIcon: Icon(Icons.person_outline),
+                      ),
+                      validator: (v) =>
+                          AppValidators.personName(v, label: 'Employee name'),
+                    ),
+                    const SizedBox(height: AppSpacing.lg),
+                    DropdownButtonFormField<String>(
+                      initialValue: _selectedRole,
+                      decoration: const InputDecoration(
+                        labelText: 'Role *',
+                        prefixIcon: Icon(Icons.work_outline, size: 20),
+                      ),
+                      items: _roleOptions
+                          .map((r) => DropdownMenuItem(value: r, child: Text(r)))
+                          .toList(),
+                      onChanged: (val) {
+                        if (val != null) setState(() => _selectedRole = val);
+                      },
+                      validator: (v) =>
+                          v == null || v.isEmpty ? 'Please select a role' : null,
+                    ),
+                    const SizedBox(height: AppSpacing.lg),
+                    TextFormField(
+                      controller: _third,
+                      keyboardType: TextInputType.phone,
+                      textInputAction: TextInputAction.done,
+                      autofillHints: const [AutofillHints.telephoneNumber],
+                      inputFormatters: AppFormatters.phMobile(),
+                      decoration: const InputDecoration(
+                        labelText: 'Phone Number (Optional)',
+                        hintText: 'e.g. 0917 123 4567',
+                        helperText: 'Optional · PH mobile: 09XX XXX XXXX',
+                        prefixIcon: Icon(Icons.phone_outlined),
+                      ),
+                      validator: (v) => AppValidators.phMobile(
+                        v,
+                        required: false,
+                        optionalHint: ' (or clear to leave blank)',
+                      ),
+                    ),
+                  ],
+                ),
               ),
-              validator: (v) =>
-                  v == null || v.trim().isEmpty ? 'Required' : null,
+            ],
+          ),
+        ),
+      ),
+      bottomNavigationBar: Container(
+        decoration: const BoxDecoration(
+          color: Colors.white,
+          border: Border(top: BorderSide(color: AppColors.border)),
+        ),
+        child: SafeArea(
+          top: false,
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(
+              AppSpacing.xl,
+              AppSpacing.md,
+              AppSpacing.xl,
+              AppSpacing.md,
             ),
-            const SizedBox(height: 14),
-            DropdownButtonFormField<String>(
-              initialValue: _selectedRole,
-              decoration: const InputDecoration(
-                labelText: 'Role *',
-                prefixIcon: Icon(Icons.work_outline, size: 20),
+            child: Center(
+              heightFactor: 1,
+              child: ConstrainedBox(
+                constraints: const BoxConstraints(maxWidth: 600),
+                child: FilledButton(
+                  onPressed: _save,
+                  child: const Text('Save'),
+                ),
               ),
-              items: _roleOptions
-                  .map((r) => DropdownMenuItem(value: r, child: Text(r)))
-                  .toList(),
-              onChanged: (val) {
-                if (val != null) setState(() => _selectedRole = val);
-              },
-              validator: (v) =>
-                  v == null || v.isEmpty ? 'Please select a role' : null,
             ),
-            const SizedBox(height: 14),
-            TextFormField(
-              controller: _third,
-              keyboardType: TextInputType.phone,
-              decoration: const InputDecoration(
-                labelText: 'Phone Number *',
-                hintText: 'e.g. 0917 123 4567',
-              ),
-              validator: (v) {
-                if (v == null || v.trim().isEmpty) {
-                  return 'This field is required';
-                }
-                return null;
-              },
-            ),
-            const SizedBox(height: 28),
-            FilledButton(
-              onPressed: _save,
-              style: FilledButton.styleFrom(
-                backgroundColor: AppColors.burgundy,
-                minimumSize: const Size.fromHeight(48),
-              ),
-              child: const Text('Save'),
-            ),
-          ],
+          ),
         ),
       ),
     );

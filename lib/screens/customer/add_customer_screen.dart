@@ -2,10 +2,17 @@ import 'package:tmds_app/core/utils/currency_format.dart';
 import 'package:flutter/material.dart';
 
 import '../../core/theme/app_colors.dart';
+import '../../core/utils/validators.dart';
 import '../../models/customer_booking.dart';
 import '../../models/employee.dart';
 import '../../models/service_item.dart';
 import '../../services/app_data.dart';
+import '../../widgets/app_card.dart';
+import '../../widgets/app_dialogs.dart';
+import '../../widgets/app_snackbar.dart';
+import '../../widgets/empty_state.dart';
+import '../../widgets/money_text.dart';
+import '../../widgets/page_container.dart';
 import '../../widgets/status_badge.dart';
 
 class AddCustomerScreen extends StatefulWidget {
@@ -21,6 +28,17 @@ class _AddCustomerScreenState extends State<AddCustomerScreen> {
   // Two-step customer and service form.
   int _currentStep = 0;
   final _formKeyCustomer = GlobalKey<FormState>();
+  final _formKeyServices = GlobalKey<FormState>();
+
+  // Focus nodes for scrolling/focusing the first invalid field on Step 1
+  final _nameFocusNode = FocusNode();
+  final _phoneFocusNode = FocusNode();
+  final _addressFocusNode = FocusNode();
+  final _customBrandFocusNode = FocusNode();
+  final _customModelFocusNode = FocusNode();
+  final _plateFocusNode = FocusNode();
+  final _colorFocusNode = FocusNode();
+  final _notesFocusNode = FocusNode();
 
   // Step 1: Customer Details (Data preserved across steps!)
   final _nameController = TextEditingController();
@@ -120,7 +138,101 @@ class _AddCustomerScreenState extends State<AddCustomerScreen> {
     _customBrandController.dispose();
     _customModelController.dispose();
     _paymentInputController.dispose();
+    _nameFocusNode.dispose();
+    _phoneFocusNode.dispose();
+    _addressFocusNode.dispose();
+    _customBrandFocusNode.dispose();
+    _customModelFocusNode.dispose();
+    _plateFocusNode.dispose();
+    _colorFocusNode.dispose();
+    _notesFocusNode.dispose();
     super.dispose();
+  }
+
+  bool _validateCustomerStepAndFocus() {
+    final valid = _formKeyCustomer.currentState?.validate() ?? false;
+    if (valid) return true;
+
+    final isBrandOther =
+        _selectedBrand == 'Other' || _selectedBrand == 'Others';
+    final isModelOther =
+        _selectedModel == 'Other' || _selectedModel == 'Others';
+
+    final checks = <({String? error, FocusNode node})>[
+      (
+        error: AppValidators.personName(
+          _nameController.text,
+          label: 'Customer name',
+        ),
+        node: _nameFocusNode,
+      ),
+      (
+        error: AppValidators.phMobile(_phoneController.text, required: true),
+        node: _phoneFocusNode,
+      ),
+      (
+        error: AppValidators.optionalText(
+          _addressController.text,
+          maxLength: 200,
+          label: 'Home address',
+        ),
+        node: _addressFocusNode,
+      ),
+      if (isBrandOther)
+        (
+          error: AppValidators.vehiclePart(
+            _customBrandController.text,
+            label: 'Custom brand',
+            required: true,
+          ),
+          node: _customBrandFocusNode,
+        ),
+      if (isModelOther)
+        (
+          error: AppValidators.vehiclePart(
+            _customModelController.text,
+            label: 'Custom model',
+            required: true,
+          ),
+          node: _customModelFocusNode,
+        ),
+      (
+        error: AppValidators.phPlate(_plateController.text),
+        node: _plateFocusNode,
+      ),
+      (
+        error: AppValidators.vehiclePart(
+          _colorController.text,
+          label: 'Color',
+          required: false,
+        ),
+        node: _colorFocusNode,
+      ),
+      (
+        error: AppValidators.optionalText(
+          _notesController.text,
+          maxLength: 500,
+          label: 'Notes',
+        ),
+        node: _notesFocusNode,
+      ),
+    ];
+
+    for (final c in checks) {
+      if (c.error != null) {
+        c.node.requestFocus();
+        final ctx = c.node.context;
+        if (ctx != null) {
+          Scrollable.ensureVisible(
+            ctx,
+            duration: const Duration(milliseconds: 220),
+            alignment: 0.2,
+          );
+        }
+        break;
+      }
+    }
+    return false;
   }
 
   double get totalDue =>
@@ -171,6 +283,7 @@ class _AddCustomerScreenState extends State<AddCustomerScreen> {
   }
 
   void _openAddServiceDialog() {
+    final serviceFormKey = GlobalKey<FormState>();
     String? selectedMasterServiceId;
     final customNameController = TextEditingController();
     final customPriceController = TextEditingController();
@@ -181,7 +294,7 @@ class _AddCustomerScreenState extends State<AddCustomerScreen> {
     final masterServices = AppData.instance.masterServices;
     final employees = AppData.instance.employees;
 
-    showDialog(
+    showAppBottomSheet(
       context: context,
       builder: (dialogCtx) {
         return StatefulBuilder(
@@ -198,35 +311,47 @@ class _AddCustomerScreenState extends State<AddCustomerScreen> {
               );
             }).toList();
 
-            return AlertDialog(
-              backgroundColor: Colors.white,
-              shape: RoundedRectangleBorder(
-                borderRadius: BorderRadius.circular(16),
+            return ConstrainedBox(
+              constraints: BoxConstraints(
+                maxHeight: MediaQuery.sizeOf(context).height * 0.78,
               ),
-              title: const Text(
-                'Add Service to Customer',
-                style: TextStyle(
-                  fontWeight: FontWeight.w800,
-                  fontSize: 17,
-                  color: AppColors.ink,
-                ),
-              ),
-              content: SizedBox(
-                width: double.maxFinite,
-                child: SingleChildScrollView(
-                  child: Column(
-                    mainAxisSize: MainAxisSize.min,
-                    crossAxisAlignment: CrossAxisAlignment.start,
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Row(
                     children: [
+                      Expanded(
+                        child: Text(
+                          'Add service',
+                          style: Theme.of(context).textTheme.titleLarge,
+                        ),
+                      ),
+                      IconButton(
+                        tooltip: 'Close',
+                        icon: const Icon(Icons.close_rounded),
+                        onPressed: () => Navigator.pop(dialogCtx),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: AppSpacing.sm),
+                  Flexible(
+                    child: SingleChildScrollView(
+                      keyboardDismissBehavior:
+                          ScrollViewKeyboardDismissBehavior.onDrag,
+                      child: Form(
+                        key: serviceFormKey,
+                        autovalidateMode: AutovalidateMode.onUserInteraction,
+                        child: Column(
+                          mainAxisSize: MainAxisSize.min,
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
                       // Quick choose from Master Services Catalog
                       if (masterServices.isNotEmpty) ...[
-                        const Text(
+                        Text(
                           'Select from Master Services',
-                          style: TextStyle(
-                            fontWeight: FontWeight.w700,
-                            fontSize: 12,
-                            color: AppColors.muted,
-                          ),
+                          style: Theme.of(context).textTheme.labelMedium
+                              ?.copyWith(fontWeight: FontWeight.w700),
                         ),
                         const SizedBox(height: 6),
                         DropdownButtonFormField<String>(
@@ -316,64 +441,78 @@ class _AddCustomerScreenState extends State<AddCustomerScreen> {
 
                       // Box where user can type when "Others" is selected or when entering custom service
                       if (selectedMasterServiceId == 'other_service') ...[
-                        const Text(
+                        Text(
                           'Specify Custom Service Name *',
-                          style: TextStyle(
-                            fontWeight: FontWeight.w700,
-                            fontSize: 12,
-                            color: AppColors.burgundy,
-                          ),
+                          style: Theme.of(context).textTheme.labelMedium
+                              ?.copyWith(
+                                fontWeight: FontWeight.w700,
+                                color: AppColors.burgundy,
+                              ),
                         ),
                         const SizedBox(height: 6),
-                        TextField(
+                        TextFormField(
                           controller: customNameController,
                           autofocus: true,
+                          textCapitalization: TextCapitalization.words,
+                          textInputAction: TextInputAction.next,
+                          maxLength: 80,
                           decoration: const InputDecoration(
                             hintText: 'Type custom service name here...',
+                            counterText: '',
                             prefixIcon: Icon(
                               Icons.edit,
                               size: 18,
                               color: AppColors.burgundy,
                             ),
                           ),
+                          validator: (v) =>
+                              AppValidators.catalogName(v, label: 'Service name'),
                         ),
                         const SizedBox(height: 14),
                       ] else ...[
                         // Service Name
-                        const Text(
+                        Text(
                           'Service Name',
-                          style: TextStyle(
-                            fontWeight: FontWeight.w700,
-                            fontSize: 12,
-                            color: AppColors.muted,
-                          ),
+                          style: Theme.of(context).textTheme.labelMedium
+                              ?.copyWith(fontWeight: FontWeight.w700),
                         ),
                         const SizedBox(height: 6),
-                        TextField(
+                        TextFormField(
                           controller: customNameController,
+                          textCapitalization: TextCapitalization.words,
+                          textInputAction: TextInputAction.next,
+                          maxLength: 80,
                           decoration: const InputDecoration(
                             hintText: 'e.g. Detailing, Full Body Paint...',
+                            counterText: '',
                           ),
+                          validator: (v) =>
+                              AppValidators.catalogName(v, label: 'Service name'),
                         ),
                         const SizedBox(height: 14),
                       ],
 
                       // Service Price (Snapshot)
-                      const Text(
+                      Text(
                         'Service Price Snapshot (₱) *',
-                        style: TextStyle(
-                          fontWeight: FontWeight.w700,
-                          fontSize: 12,
-                          color: AppColors.muted,
-                        ),
+                        style: Theme.of(context).textTheme.labelMedium
+                            ?.copyWith(fontWeight: FontWeight.w700),
                       ),
                       const SizedBox(height: 6),
-                      TextField(
+                      TextFormField(
                         controller: customPriceController,
-                        keyboardType: TextInputType.number,
+                        keyboardType: const TextInputType.numberWithOptions(
+                          decimal: true,
+                        ),
+                        textInputAction: TextInputAction.done,
+                        inputFormatters: AppFormatters.decimalMoney(),
                         decoration: const InputDecoration(
                           prefixText: '₱ ',
-                          hintText: '0',
+                          hintText: '0.00',
+                        ),
+                        validator: (v) => AppValidators.moneyAmount(
+                          v,
+                          label: 'Service price',
                         ),
                         onChanged: (_) => setDialogState(() {}),
                       ),
@@ -382,18 +521,16 @@ class _AddCustomerScreenState extends State<AddCustomerScreen> {
                       const SizedBox(height: 6),
 
                       // Assigned Employee Section (No "Main Worker" - individual per service)
-                      const Text(
+                      Text(
                         'Assigned Employee (Per Service)',
-                        style: TextStyle(
+                        style: Theme.of(context).textTheme.titleSmall?.copyWith(
                           fontWeight: FontWeight.w800,
-                          fontSize: 14,
-                          color: AppColors.ink,
                         ),
                       ),
-                      const SizedBox(height: 4),
-                      const Text(
+                      const SizedBox(height: AppSpacing.xs),
+                      Text(
                         'Filter employee by role and select the specific worker for this job:',
-                        style: TextStyle(fontSize: 11, color: AppColors.muted),
+                        style: Theme.of(context).textTheme.labelSmall,
                       ),
                       const SizedBox(height: 8),
 
@@ -423,14 +560,13 @@ class _AddCustomerScreenState extends State<AddCustomerScreen> {
                       const SizedBox(height: 10),
 
                       if (filteredEmployees.isEmpty)
-                        const Padding(
-                          padding: EdgeInsets.symmetric(vertical: 8),
+                        Padding(
+                          padding: const EdgeInsets.symmetric(
+                            vertical: AppSpacing.sm,
+                          ),
                           child: Text(
                             'No employees found for this role. Add employees in the Employees section or select Others.',
-                            style: TextStyle(
-                              color: AppColors.muted,
-                              fontSize: 12,
-                            ),
+                            style: Theme.of(context).textTheme.bodySmall,
                           ),
                         )
                       else
@@ -495,11 +631,12 @@ class _AddCustomerScreenState extends State<AddCustomerScreen> {
                               0.0;
                           final empShare = p * 0.40;
                           final ownerShare = p * 0.60;
+                          final theme = Theme.of(context);
                           return Container(
-                            padding: const EdgeInsets.all(12),
+                            padding: const EdgeInsets.all(AppSpacing.md),
                             decoration: BoxDecoration(
                               color: AppColors.paper,
-                              borderRadius: BorderRadius.circular(8),
+                              borderRadius: BorderRadius.circular(AppRadius.r12),
                               border: Border.all(color: AppColors.border),
                             ),
                             child: Column(
@@ -508,41 +645,33 @@ class _AddCustomerScreenState extends State<AddCustomerScreen> {
                                   mainAxisAlignment:
                                       MainAxisAlignment.spaceBetween,
                                   children: [
-                                    const Text(
-                                      'Employee Share (40%):',
-                                      style: TextStyle(
-                                        fontSize: 12,
-                                        fontWeight: FontWeight.w600,
-                                      ),
-                                    ),
                                     Text(
-                                      '₱${empShare.toCurrency()}',
-                                      style: const TextStyle(
-                                        fontSize: 12,
+                                      'Employee Share (40%):',
+                                      style: theme.textTheme.labelMedium,
+                                    ),
+                                    MoneyText(
+                                      empShare,
+                                      style: theme.textTheme.labelMedium?.copyWith(
                                         fontWeight: FontWeight.w700,
                                         color: AppColors.burgundy,
                                       ),
                                     ),
                                   ],
                                 ),
-                                const SizedBox(height: 4),
+                                const SizedBox(height: AppSpacing.xs),
                                 Row(
                                   mainAxisAlignment:
                                       MainAxisAlignment.spaceBetween,
                                   children: [
-                                    const Text(
-                                      'Owner Share (60%):',
-                                      style: TextStyle(
-                                        fontSize: 12,
-                                        fontWeight: FontWeight.w600,
-                                      ),
-                                    ),
                                     Text(
-                                      '₱${ownerShare.toCurrency()}',
-                                      style: const TextStyle(
-                                        fontSize: 12,
+                                      'Owner Share (60%):',
+                                      style: theme.textTheme.labelMedium,
+                                    ),
+                                    MoneyText(
+                                      ownerShare,
+                                      style: theme.textTheme.labelMedium?.copyWith(
                                         fontWeight: FontWeight.w700,
-                                        color: AppColors.ink,
+                                        color: AppColors.inkWarm,
                                       ),
                                     ),
                                   ],
@@ -556,76 +685,77 @@ class _AddCustomerScreenState extends State<AddCustomerScreen> {
                   ),
                 ),
               ),
-              actions: [
-                TextButton(
-                  onPressed: () => Navigator.pop(dialogCtx),
-                  child: const Text('Cancel'),
-                ),
-                FilledButton(
-                  onPressed: () {
-                    final name = customNameController.text.trim();
-                    final price =
-                        double.tryParse(
-                          customPriceController.text.trim().replaceAll(',', ''),
-                        ) ??
-                        0.0;
-                    if (name.isEmpty) {
-                      ScaffoldMessenger.of(context).showSnackBar(
-                        const SnackBar(
-                          content: Text('Please enter a service name'),
-                          backgroundColor: Colors.redAccent,
-                        ),
-                      );
-                      return;
-                    }
-                    if (price <= 0) {
-                      ScaffoldMessenger.of(context).showSnackBar(
-                        const SnackBar(
-                          content: Text(
-                            'Please enter a valid positive service price',
+              ),
+                  const SizedBox(height: AppSpacing.lg),
+                  Row(
+                    children: [
+                      Expanded(
+                        child: OutlinedButton(
+                          onPressed: () => Navigator.pop(dialogCtx),
+                          style: OutlinedButton.styleFrom(
+                            foregroundColor: AppColors.mutedWarm,
+                            side: const BorderSide(color: AppColors.border),
                           ),
-                          backgroundColor: Colors.redAccent,
+                          child: const Text('Cancel'),
                         ),
-                      );
-                      return;
-                    }
+                      ),
+                      const SizedBox(width: AppSpacing.md),
+                      Expanded(
+                        flex: 2,
+                        child: FilledButton(
+                          onPressed: () {
+                            if (!(serviceFormKey.currentState?.validate() ??
+                                false)) {
+                              return;
+                            }
+                            final name = AppValidators.collapseSpaces(
+                              customNameController.text,
+                            );
+                            final price =
+                                double.tryParse(
+                                  customPriceController.text.trim().replaceAll(',', ''),
+                                ) ??
+                                0.0;
 
-                    final worker =
-                        (assignedEmpName == 'other_worker' &&
-                            customWorkerController.text.trim().isNotEmpty)
-                        ? customWorkerController.text.trim()
-                        : (assignedEmpName ?? 'Unassigned');
+                            final worker =
+                                (assignedEmpName == 'other_worker' &&
+                                    customWorkerController.text.trim().isNotEmpty)
+                                ? customWorkerController.text.trim()
+                                : (assignedEmpName ?? 'Unassigned');
 
-                    final empRole = employees
-                        .firstWhere(
-                          (e) => e.name == worker,
-                          orElse: () =>
-                              Employee(name: '', role: 'Specialist', phone: ''),
-                        )
-                        .role;
+                            final empRole = employees
+                                .firstWhere(
+                                  (e) => e.name == worker,
+                                  orElse: () => Employee(
+                                    name: '',
+                                    role: 'Specialist',
+                                    phone: '',
+                                  ),
+                                )
+                                .role;
 
-                    setState(() {
-                      _selectedServices.add(
-                        ServiceItem(
-                          id: 'srv_${DateTime.now().millisecondsSinceEpoch}',
-                          name: name,
-                          price: price,
-                          assignedEmployee: worker,
-                          employeeRole: empRole,
-                          commissionRate: 0.40,
-                          commissionPaid: false,
+                            setState(() {
+                              _selectedServices.add(
+                                ServiceItem(
+                                  id: 'srv_${DateTime.now().millisecondsSinceEpoch}',
+                                  name: name,
+                                  price: price,
+                                  assignedEmployee: worker,
+                                  employeeRole: empRole,
+                                  commissionRate: 0.40,
+                                  commissionPaid: false,
+                                ),
+                              );
+                            });
+                            Navigator.pop(dialogCtx);
+                          },
+                          child: const Text('Add Service'),
                         ),
-                      );
-                    });
-                    Navigator.pop(dialogCtx);
-                  },
-                  style: FilledButton.styleFrom(
-                    backgroundColor: AppColors.burgundy,
-                    minimumSize: const Size(90, 40),
+                      ),
+                    ],
                   ),
-                  child: const Text('Add Service'),
-                ),
-              ],
+                ],
+              ),
             );
           },
         );
@@ -634,86 +764,87 @@ class _AddCustomerScreenState extends State<AddCustomerScreen> {
   }
 
   void _saveCustomerAndServices() {
-    if (_nameController.text.trim().isEmpty) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text('Please enter Customer Full Name'),
-          backgroundColor: AppColors.burgundy,
-        ),
-      );
-      setState(() => _currentStep = 0);
-      return;
-    }
-
-    if (_phoneController.text.trim().isEmpty) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text('Please enter Customer Phone Number'),
-          backgroundColor: AppColors.burgundy,
-        ),
-      );
-      setState(() => _currentStep = 0);
-      return;
-    }
-
     final isBrandOther =
         _selectedBrand == 'Other' || _selectedBrand == 'Others';
     final isModelOther =
         _selectedModel == 'Other' || _selectedModel == 'Others';
 
-    if (isBrandOther && _customBrandController.text.trim().isEmpty) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text('Please specify the custom vehicle brand'),
-          backgroundColor: AppColors.burgundy,
-        ),
-      );
-      setState(() => _currentStep = 0);
-      return;
-    }
+    final step1Valid =
+        AppValidators.personName(
+              _nameController.text,
+              label: 'Customer name',
+            ) ==
+            null &&
+        AppValidators.phMobile(_phoneController.text, required: true) == null &&
+        AppValidators.optionalText(
+              _addressController.text,
+              maxLength: 200,
+              label: 'Home address',
+            ) ==
+            null &&
+        (!isBrandOther ||
+            AppValidators.vehiclePart(
+                  _customBrandController.text,
+                  label: 'Custom brand',
+                  required: true,
+                ) ==
+                null) &&
+        (!isModelOther ||
+            AppValidators.vehiclePart(
+                  _customModelController.text,
+                  label: 'Custom model',
+                  required: true,
+                ) ==
+                null) &&
+        AppValidators.phPlate(_plateController.text) == null &&
+        AppValidators.vehiclePart(
+              _colorController.text,
+              label: 'Color',
+              required: false,
+            ) ==
+            null &&
+        AppValidators.optionalText(
+              _notesController.text,
+              maxLength: 500,
+              label: 'Notes',
+            ) ==
+            null;
 
-    if (isModelOther && _customModelController.text.trim().isEmpty) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text('Please specify the custom vehicle model'),
-          backgroundColor: AppColors.burgundy,
-        ),
-      );
-      setState(() => _currentStep = 0);
+    if (!step1Valid) {
+      if (_currentStep != 0) {
+        setState(() => _currentStep = 0);
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          if (mounted) _validateCustomerStepAndFocus();
+        });
+      } else {
+        _validateCustomerStepAndFocus();
+      }
       return;
     }
 
     if (_selectedServices.isEmpty) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text(
-            'Please add at least one service before saving. Services start empty until you add them.',
-          ),
-          backgroundColor: AppColors.burgundy,
-        ),
+      AppSnackbar.showWarning(
+        context,
+        'Please add at least one service before saving. Services start empty until you add them.',
       );
       setState(() => _currentStep = 1);
       return;
     }
 
+    if (_currentStep == 1 &&
+        !(_formKeyServices.currentState?.validate() ?? true)) {
+      return;
+    }
+
     if (enteredPayment < 0) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text('Payment amount cannot be negative'),
-          backgroundColor: Colors.redAccent,
-        ),
-      );
+      AppSnackbar.showError(context, 'Payment amount cannot be negative.');
       return;
     }
 
     if (enteredPayment > totalDue) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text(
-            'Payment amount (₱${enteredPayment.toCurrency()}) cannot exceed total amount due (₱${totalDue.toCurrency()})',
-          ),
-          backgroundColor: Colors.redAccent,
-        ),
+      AppSnackbar.showError(
+        context,
+        'Payment amount (₱${enteredPayment.toCurrency()}) cannot exceed total amount due (₱${totalDue.toCurrency()}).',
       );
       return;
     }
@@ -721,23 +852,32 @@ class _AddCustomerScreenState extends State<AddCustomerScreen> {
     try {
       final finalBrand =
           isBrandOther && _customBrandController.text.trim().isNotEmpty
-          ? _customBrandController.text.trim()
+          ? AppValidators.collapseSpaces(_customBrandController.text)
           : _selectedBrand;
       final finalModel =
           isModelOther && _customModelController.text.trim().isNotEmpty
-          ? _customModelController.text.trim()
+          ? AppValidators.collapseSpaces(_customModelController.text)
           : _selectedModel;
+
+      final cleanName = AppValidators.normalizePersonName(_nameController.text);
+      final cleanPhone = AppValidators.normalizePhMobile(_phoneController.text);
+      final cleanAddress = AppValidators.collapseSpaces(
+        _addressController.text,
+      );
+      final cleanPlate = AppValidators.normalizePlate(_plateController.text);
+      final cleanColor = AppValidators.collapseSpaces(_colorController.text);
+      final cleanNotes = _notesController.text.trim();
 
       final existing = widget.booking;
       if (existing != null) {
-        existing.customerName = _nameController.text.trim();
-        existing.phone = _phoneController.text.trim();
-        existing.address = _addressController.text.trim();
+        existing.customerName = cleanName;
+        existing.phone = cleanPhone;
+        existing.address = cleanAddress;
         existing.brand = finalBrand;
         existing.model = finalModel;
-        existing.plateNumber = _plateController.text.trim();
-        existing.color = _colorController.text.trim();
-        existing.notes = _notesController.text.trim();
+        existing.plateNumber = cleanPlate;
+        existing.color = cleanColor;
+        existing.notes = cleanNotes;
         existing.services = List.from(_selectedServices);
         if (enteredPayment > 0 && existing.actualAmountPaid == 0) {
           existing.recordPayment(
@@ -748,23 +888,21 @@ class _AddCustomerScreenState extends State<AddCustomerScreen> {
         }
         AppData.instance.updateBooking(existing);
 
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text('Updated successfully for ${existing.customerName}!'),
-            backgroundColor: AppColors.success,
-          ),
+        AppSnackbar.showSuccess(
+          context,
+          'Updated ${existing.customerName}.',
         );
       } else {
         final newBooking = CustomerBooking(
           id: 'book_${DateTime.now().millisecondsSinceEpoch}',
-          customerName: _nameController.text.trim(),
-          phone: _phoneController.text.trim(),
-          address: _addressController.text.trim(),
+          customerName: cleanName,
+          phone: cleanPhone,
+          address: cleanAddress,
           brand: finalBrand,
           model: finalModel,
-          plateNumber: _plateController.text.trim(),
-          color: _colorController.text.trim(),
-          notes: _notesController.text.trim(),
+          plateNumber: cleanPlate,
+          color: cleanColor,
+          notes: cleanNotes,
           services: List.from(_selectedServices),
           actualAmountPaid: 0.0,
           serviceStatus: calculatedServiceStatus,
@@ -781,29 +919,21 @@ class _AddCustomerScreenState extends State<AddCustomerScreen> {
 
         AppData.instance.addBooking(newBooking);
 
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text(
-              'Customer & Services saved successfully for ${newBooking.customerName}!',
-            ),
-            backgroundColor: AppColors.success,
-          ),
+        AppSnackbar.showSuccess(
+          context,
+          'Booking saved for ${newBooking.customerName}.',
         );
       }
 
       Navigator.pop(context, true);
     } catch (e) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text('Error saving customer booking: $e'),
-          backgroundColor: Colors.redAccent,
-        ),
-      );
+      AppSnackbar.showError(context, 'Error saving customer booking: $e');
     }
   }
 
   @override
   Widget build(BuildContext context) {
+    final theme = Theme.of(context);
     return PopScope(
       canPop: _currentStep == 0,
       onPopInvokedWithResult: (didPop, result) {
@@ -812,30 +942,208 @@ class _AddCustomerScreenState extends State<AddCustomerScreen> {
         }
       },
       child: Scaffold(
-        backgroundColor: AppColors.paper,
+        backgroundColor: AppColors.background,
         appBar: AppBar(
-          backgroundColor: Colors.white,
-          elevation: 0.5,
-          leading: IconButton(
-            icon: const Icon(Icons.arrow_back, color: AppColors.ink),
-            onPressed: _handleBackNavigation,
+          leading: Semantics(
+            button: true,
+            label: 'Back',
+            child: IconButton(
+              tooltip: 'Back',
+              icon: const Icon(Icons.arrow_back, color: AppColors.inkWarm),
+              onPressed: _handleBackNavigation,
+            ),
           ),
           title: Text(
             widget.booking != null
-                ? 'Edit Customer & Service'
-                : 'Add Customer & Service',
-            style: const TextStyle(
-              color: AppColors.ink,
-              fontWeight: FontWeight.w800,
-              fontSize: 18,
+                ? 'Edit booking'
+                : 'New booking',
+            style: theme.textTheme.titleLarge,
+          ),
+        ),
+        body: PageContainer(
+          maxWidth: 600,
+          child: Column(
+            children: [
+              // Step Indicator (matches 09 · Customer details & 10 · Select services)
+              Padding(
+                padding: const EdgeInsets.fromLTRB(
+                  AppSpacing.xl,
+                  AppSpacing.md,
+                  AppSpacing.xl,
+                  AppSpacing.xs,
+                ),
+                child: Row(
+                  children: [
+                    Expanded(
+                      child: GestureDetector(
+                        onTap: () => setState(() => _currentStep = 0),
+                        child: Container(
+                          padding: const EdgeInsets.symmetric(vertical: 10),
+                          decoration: BoxDecoration(
+                            color: _currentStep == 0
+                                ? AppColors.softBurgundy
+                                : AppColors.softBurgundy.withValues(alpha: 0.55),
+                            borderRadius: BorderRadius.circular(AppRadius.pill),
+                          ),
+                          child: Text(
+                            _currentStep > 0 ? '✓ Customer' : '1 Customer',
+                            textAlign: TextAlign.center,
+                            style: theme.textTheme.labelMedium?.copyWith(
+                              fontWeight: FontWeight.w700,
+                              color: AppColors.burgundy,
+                            ),
+                          ),
+                        ),
+                      ),
+                    ),
+                    const SizedBox(width: AppSpacing.md),
+                    Expanded(
+                      child: GestureDetector(
+                        onTap: () {
+                          if (_currentStep == 0 &&
+                              _validateCustomerStepAndFocus()) {
+                            setState(() => _currentStep = 1);
+                          }
+                        },
+                        child: Container(
+                          padding: const EdgeInsets.symmetric(vertical: 10),
+                          decoration: BoxDecoration(
+                            color: _currentStep == 1
+                                ? AppColors.burgundy
+                                : AppColors.neutralBg,
+                            borderRadius: BorderRadius.circular(AppRadius.pill),
+                          ),
+                          child: Text(
+                            '2 Services',
+                            textAlign: TextAlign.center,
+                            style: theme.textTheme.labelMedium?.copyWith(
+                              fontWeight: FontWeight.w700,
+                              color: _currentStep == 1
+                                  ? Colors.white
+                                  : AppColors.mutedWarm,
+                            ),
+                          ),
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              Expanded(
+                child: _currentStep == 0
+                    ? _buildCustomerDetailsStep()
+                    : _currentStep == 1
+                    ? _buildServiceDetailsStep()
+                    : _buildReviewSummaryStep(),
+              ),
+            ],
+          ),
+        ),
+        bottomNavigationBar: _buildStickyBottomBar(context),
+      ),
+    );
+  }
+
+  Widget _buildStickyBottomBar(BuildContext context) {
+    final theme = Theme.of(context);
+    return Container(
+      decoration: const BoxDecoration(
+        color: Colors.white,
+        border: Border(top: BorderSide(color: AppColors.border)),
+      ),
+      child: SafeArea(
+        top: false,
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(
+            AppSpacing.xl,
+            AppSpacing.md,
+            AppSpacing.xl,
+            AppSpacing.md,
+          ),
+          child: Center(
+            heightFactor: 1,
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 600),
+              child: _currentStep == 0
+                  ? (widget.booking != null
+                        ? Row(
+                            children: [
+                              Expanded(
+                                child: OutlinedButton(
+                                  onPressed: () => Navigator.pop(context),
+                                  child: const Text('Back'),
+                                ),
+                              ),
+                              const SizedBox(width: 12),
+                              Expanded(
+                                flex: 2,
+                                child: FilledButton(
+                                  onPressed: () {
+                                    if (_validateCustomerStepAndFocus()) {
+                                      _saveCustomerAndServices();
+                                    }
+                                  },
+                                  child: const Text('Save'),
+                                ),
+                              ),
+                            ],
+                          )
+                        : FilledButton.icon(
+                            onPressed: () {
+                              if (_validateCustomerStepAndFocus()) {
+                                setState(() => _currentStep = 1);
+                              }
+                            },
+                            icon: const Icon(Icons.arrow_forward, size: 18),
+                            iconAlignment: IconAlignment.end,
+                            label: const Text('Next step'),
+                          ))
+                  : Column(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Row(
+                          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                          children: [
+                            Text('Total', style: theme.textTheme.bodySmall),
+                            MoneyText(
+                              totalDue,
+                              style: theme.textTheme.titleLarge?.copyWith(
+                                color: AppColors.burgundy,
+                              ),
+                            ),
+                          ],
+                        ),
+                        const SizedBox(height: AppSpacing.sm),
+                        Row(
+                          children: [
+                            Expanded(
+                              child: OutlinedButton(
+                                onPressed: () =>
+                                    setState(() => _currentStep = 0),
+                                style: OutlinedButton.styleFrom(
+                                  foregroundColor: AppColors.inkWarm,
+                                  side: const BorderSide(
+                                    color: AppColors.border,
+                                  ),
+                                ),
+                                child: const Text('Back'),
+                              ),
+                            ),
+                            const SizedBox(width: 12),
+                            Expanded(
+                              flex: 2,
+                              child: FilledButton(
+                                onPressed: _saveCustomerAndServices,
+                                child: const Text('Save booking'),
+                              ),
+                            ),
+                          ],
+                        ),
+                      ],
+                    ),
             ),
           ),
         ),
-        body: _currentStep == 0
-            ? _buildCustomerDetailsStep()
-            : _currentStep == 1
-            ? _buildServiceDetailsStep()
-            : _buildReviewSummaryStep(),
       ),
     );
   }
@@ -846,350 +1154,246 @@ class _AddCustomerScreenState extends State<AddCustomerScreen> {
   Widget _buildCustomerDetailsStep() {
     final currentModels =
         _modelsByBrand[_selectedBrand] ?? ['Standard', 'Other'];
+    final theme = Theme.of(context);
 
     return Form(
       key: _formKeyCustomer,
+      autovalidateMode: AutovalidateMode.onUserInteraction,
       child: ListView(
-        padding: const EdgeInsets.all(18),
+        keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
+        padding: const EdgeInsets.all(AppSpacing.xl),
         children: [
-          Row(
-            children: [
-              Container(
-                padding: const EdgeInsets.symmetric(
-                  horizontal: 10,
-                  vertical: 4,
-                ),
-                decoration: BoxDecoration(
-                  color: AppColors.burgundy.withValues(alpha: 0.1),
-                  borderRadius: BorderRadius.circular(6),
-                ),
-                child: const Text(
-                  'Tab 1 of 2: Customer Information',
-                  style: TextStyle(
-                    color: AppColors.burgundy,
-                    fontSize: 12,
-                    fontWeight: FontWeight.w700,
-                  ),
-                ),
-              ),
-            ],
-          ),
-          const SizedBox(height: 16),
-
-          // Customer Full Name
-          const Text(
-            'Customer Full Name *',
-            style: TextStyle(
-              fontWeight: FontWeight.w700,
-              fontSize: 13,
-              color: AppColors.ink,
-            ),
-          ),
-          const SizedBox(height: 6),
-          TextFormField(
-            controller: _nameController,
-            decoration: const InputDecoration(hintText: 'e.g. Ashuri Alonzo'),
-            validator: (val) => val == null || val.trim().isEmpty
-                ? 'Customer name is required'
-                : null,
-          ),
-          const SizedBox(height: 16),
-
-          // Phone Number
-          const Text(
-            'Phone Number *',
-            style: TextStyle(
-              fontWeight: FontWeight.w700,
-              fontSize: 13,
-              color: AppColors.ink,
-            ),
-          ),
-          const SizedBox(height: 6),
-          TextFormField(
-            controller: _phoneController,
-            keyboardType: TextInputType.phone,
-            decoration: const InputDecoration(hintText: 'e.g. 0912 345 6789'),
-            validator: (val) => val == null || val.trim().isEmpty
-                ? 'Phone number is required'
-                : null,
-          ),
-          const SizedBox(height: 16),
-
-          // Home Address
-          const Text(
-            'Home Address',
-            style: TextStyle(
-              fontWeight: FontWeight.w700,
-              fontSize: 13,
-              color: AppColors.ink,
-            ),
-          ),
-          const SizedBox(height: 6),
-          TextFormField(
-            controller: _addressController,
-            decoration: const InputDecoration(hintText: 'Enter home address'),
-          ),
-          const SizedBox(height: 20),
-
-          // Vehicle Information Section
-          const Text(
-            'Vehicle Information',
-            style: TextStyle(
-              fontWeight: FontWeight.w800,
-              fontSize: 15,
-              color: AppColors.ink,
-            ),
-          ),
-          const SizedBox(height: 12),
-
-          // Brand and Model Row
-          Row(
-            children: [
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    const Text(
-                      'Brand',
-                      style: TextStyle(
-                        fontWeight: FontWeight.w600,
-                        fontSize: 12,
-                        color: AppColors.muted,
-                      ),
-                    ),
-                    const SizedBox(height: 6),
-                    DropdownButtonFormField<String>(
-                      initialValue: _selectedBrand,
-                      decoration: const InputDecoration(
-                        contentPadding: EdgeInsets.symmetric(
-                          horizontal: 12,
-                          vertical: 14,
-                        ),
-                      ),
-                      items: _brands
-                          .map(
-                            (b) => DropdownMenuItem(value: b, child: Text(b)),
-                          )
-                          .toList(),
-                      onChanged: _onBrandChanged,
-                    ),
-                    if (_selectedBrand == 'Other' ||
-                        _selectedBrand == 'Others') ...[
-                      const SizedBox(height: 8),
-                      TextFormField(
-                        controller: _customBrandController,
-                        autofocus: true,
-                        decoration: const InputDecoration(
-                          labelText: 'Specify Custom Brand *',
-                          hintText: 'Enter custom brand name',
-                          contentPadding: EdgeInsets.symmetric(
-                            horizontal: 12,
-                            vertical: 14,
-                          ),
-                        ),
-                        validator: (val) => val == null || val.trim().isEmpty
-                            ? 'Please specify brand'
-                            : null,
-                      ),
-                    ],
-                  ],
-                ),
-              ),
-              const SizedBox(width: 12),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    const Text(
-                      'Model',
-                      style: TextStyle(
-                        fontWeight: FontWeight.w600,
-                        fontSize: 12,
-                        color: AppColors.muted,
-                      ),
-                    ),
-                    const SizedBox(height: 6),
-                    DropdownButtonFormField<String>(
-                      initialValue: currentModels.contains(_selectedModel)
-                          ? _selectedModel
-                          : currentModels.first,
-                      decoration: const InputDecoration(
-                        contentPadding: EdgeInsets.symmetric(
-                          horizontal: 12,
-                          vertical: 14,
-                        ),
-                      ),
-                      items: currentModels
-                          .map(
-                            (m) => DropdownMenuItem(value: m, child: Text(m)),
-                          )
-                          .toList(),
-                      onChanged: (val) {
-                        if (val != null) setState(() => _selectedModel = val);
-                      },
-                    ),
-                    if (_selectedModel == 'Other' ||
-                        _selectedModel == 'Others') ...[
-                      const SizedBox(height: 8),
-                      TextFormField(
-                        controller: _customModelController,
-                        autofocus: true,
-                        decoration: const InputDecoration(
-                          labelText: 'Specify Custom Model *',
-                          hintText: 'Enter custom model name',
-                          contentPadding: EdgeInsets.symmetric(
-                            horizontal: 12,
-                            vertical: 14,
-                          ),
-                        ),
-                        validator: (val) => val == null || val.trim().isEmpty
-                            ? 'Please specify model'
-                            : null,
-                      ),
-                    ],
-                  ],
-                ),
-              ),
-            ],
-          ),
-          const SizedBox(height: 14),
-
-          // Plate Number and Color Row
-          Row(
-            children: [
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    const Text(
-                      'Plate Number',
-                      style: TextStyle(
-                        fontWeight: FontWeight.w600,
-                        fontSize: 12,
-                        color: AppColors.muted,
-                      ),
-                    ),
-                    const SizedBox(height: 6),
-                    TextFormField(
-                      controller: _plateController,
-                      decoration: const InputDecoration(
-                        hintText: 'e.g. ABC 123',
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-              const SizedBox(width: 12),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    const Text(
-                      'Color',
-                      style: TextStyle(
-                        fontWeight: FontWeight.w600,
-                        fontSize: 12,
-                        color: AppColors.muted,
-                      ),
-                    ),
-                    const SizedBox(height: 6),
-                    TextFormField(
-                      controller: _colorController,
-                      decoration: const InputDecoration(hintText: 'e.g. Black'),
-                    ),
-                  ],
-                ),
-              ),
-            ],
-          ),
-          const SizedBox(height: 16),
-
-          // Notes
-          const Text(
-            'Special Notes / Remarks',
-            style: TextStyle(
-              fontWeight: FontWeight.w700,
-              fontSize: 13,
-              color: AppColors.ink,
-            ),
-          ),
-          const SizedBox(height: 6),
-          TextFormField(
-            controller: _notesController,
-            maxLines: 2,
-            decoration: const InputDecoration(
-              hintText: 'Any specific instructions or customer notes...',
-            ),
-          ),
-          const SizedBox(height: 32),
-
-          // Proceed to Tab 2
-          if (widget.booking != null)
-            Row(
+          AppCard(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Expanded(
-                  child: OutlinedButton(
-                    onPressed: () => Navigator.pop(context),
-                    style: OutlinedButton.styleFrom(
-                      minimumSize: const Size.fromHeight(50),
-                      shape: RoundedRectangleBorder(
-                        borderRadius: BorderRadius.circular(10),
-                      ),
-                    ),
-                    child: const Text('Back'),
+                Text('Customer details', style: theme.textTheme.titleMedium),
+                const SizedBox(height: AppSpacing.md),
+                TextFormField(
+                  controller: _nameController,
+                  focusNode: _nameFocusNode,
+                  textCapitalization: TextCapitalization.words,
+                  textInputAction: TextInputAction.next,
+                  autofillHints: const [AutofillHints.name],
+                  decoration: const InputDecoration(
+                    labelText: 'Customer full name *',
+                    hintText: 'e.g. Ashuri Alonzo',
+                    prefixIcon: Icon(Icons.person_outline_rounded),
+                  ),
+                  validator: (val) => AppValidators.personName(
+                    val,
+                    label: 'Customer name',
                   ),
                 ),
-                const SizedBox(width: 14),
-                Expanded(
-                  flex: 2,
-                  child: FilledButton(
-                    onPressed: () {
-                      if (_formKeyCustomer.currentState!.validate()) {
-                        _saveCustomerAndServices();
-                      }
-                    },
-                    style: FilledButton.styleFrom(
-                      backgroundColor: AppColors.burgundy,
-                      minimumSize: const Size.fromHeight(50),
-                      shape: RoundedRectangleBorder(
-                        borderRadius: BorderRadius.circular(10),
-                      ),
-                    ),
-                    child: const Text(
-                      'Save',
-                      style: TextStyle(fontWeight: FontWeight.w700, fontSize: 15),
-                    ),
+                const SizedBox(height: AppSpacing.md),
+                TextFormField(
+                  controller: _phoneController,
+                  focusNode: _phoneFocusNode,
+                  keyboardType: TextInputType.phone,
+                  textInputAction: TextInputAction.next,
+                  autofillHints: const [AutofillHints.telephoneNumber],
+                  inputFormatters: AppFormatters.phMobile(),
+                  decoration: const InputDecoration(
+                    labelText: 'Phone number *',
+                    hintText: 'e.g. 0912 345 6789',
+                    helperText: 'PH mobile: 09XX XXX XXXX or +63 9XX XXX XXXX',
+                    prefixIcon: Icon(Icons.phone_outlined),
+                  ),
+                  validator: (val) =>
+                      AppValidators.phMobile(val, required: true),
+                ),
+                const SizedBox(height: AppSpacing.md),
+                TextFormField(
+                  controller: _addressController,
+                  focusNode: _addressFocusNode,
+                  textCapitalization: TextCapitalization.words,
+                  textInputAction: TextInputAction.next,
+                  autofillHints: const [AutofillHints.fullStreetAddress],
+                  maxLength: 200,
+                  decoration: const InputDecoration(
+                    labelText: 'Home address',
+                    hintText: 'Enter home address',
+                    counterText: '',
+                    prefixIcon: Icon(Icons.home_outlined),
+                  ),
+                  validator: (val) => AppValidators.optionalText(
+                    val,
+                    maxLength: 200,
+                    label: 'Home address',
                   ),
                 ),
               ],
-            )
-          else
-            FilledButton(
-              onPressed: () {
-                if (_formKeyCustomer.currentState!.validate()) {
-                  setState(() => _currentStep = 1);
-                }
-              },
-              style: FilledButton.styleFrom(
-                backgroundColor: AppColors.burgundy,
-                minimumSize: const Size.fromHeight(50),
-                shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(10),
+            ),
+          ),
+          const SizedBox(height: AppSpacing.lg),
+
+          AppCard(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text('Vehicle details', style: theme.textTheme.titleMedium),
+                const SizedBox(height: AppSpacing.md),
+                Row(
+                  children: [
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          DropdownButtonFormField<String>(
+                            initialValue: _selectedBrand,
+                            isExpanded: true,
+                            decoration: const InputDecoration(
+                              labelText: 'Brand',
+                              prefixIcon: Icon(Icons.directions_car_outlined),
+                            ),
+                            items: _brands
+                                .map(
+                                  (b) => DropdownMenuItem(
+                                    value: b,
+                                    child: Text(b),
+                                  ),
+                                )
+                                .toList(),
+                            onChanged: _onBrandChanged,
+                          ),
+                          if (_selectedBrand == 'Other' ||
+                              _selectedBrand == 'Others') ...[
+                            const SizedBox(height: 8),
+                            TextFormField(
+                              controller: _customBrandController,
+                              focusNode: _customBrandFocusNode,
+                              autofocus: true,
+                              textCapitalization: TextCapitalization.words,
+                              textInputAction: TextInputAction.next,
+                              decoration: const InputDecoration(
+                                labelText: 'Custom Brand *',
+                                hintText: 'Enter brand',
+                              ),
+                              validator: (val) => AppValidators.vehiclePart(
+                                val,
+                                label: 'Custom brand',
+                                required: true,
+                              ),
+                            ),
+                          ],
+                        ],
+                      ),
+                    ),
+                    const SizedBox(width: AppSpacing.md),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          DropdownButtonFormField<String>(
+                            initialValue: currentModels.contains(_selectedModel)
+                                ? _selectedModel
+                                : currentModels.first,
+                            isExpanded: true,
+                            decoration: const InputDecoration(
+                              labelText: 'Model',
+                            ),
+                            items: currentModels
+                                .map(
+                                  (m) => DropdownMenuItem(
+                                    value: m,
+                                    child: Text(m),
+                                  ),
+                                )
+                                .toList(),
+                            onChanged: (val) {
+                              if (val != null) {
+                                setState(() => _selectedModel = val);
+                              }
+                            },
+                          ),
+                          if (_selectedModel == 'Other' ||
+                              _selectedModel == 'Others') ...[
+                            const SizedBox(height: 8),
+                            TextFormField(
+                              controller: _customModelController,
+                              focusNode: _customModelFocusNode,
+                              autofocus: true,
+                              textCapitalization: TextCapitalization.words,
+                              textInputAction: TextInputAction.next,
+                              decoration: const InputDecoration(
+                                labelText: 'Custom Model *',
+                                hintText: 'Enter model',
+                              ),
+                              validator: (val) => AppValidators.vehiclePart(
+                                val,
+                                label: 'Custom model',
+                                required: true,
+                              ),
+                            ),
+                          ],
+                        ],
+                      ),
+                    ),
+                  ],
                 ),
+                const SizedBox(height: AppSpacing.md),
+                Row(
+                  children: [
+                    Expanded(
+                      child: TextFormField(
+                        controller: _plateController,
+                        focusNode: _plateFocusNode,
+                        textCapitalization: TextCapitalization.characters,
+                        textInputAction: TextInputAction.next,
+                        inputFormatters: AppFormatters.uppercasePlate(),
+                        decoration: const InputDecoration(
+                          labelText: 'Plate number',
+                          hintText: 'e.g. ABC 1234',
+                          helperText: 'Optional · ABC 1234, 123 ABC, or 1234 AB',
+                        ),
+                        validator: AppValidators.phPlate,
+                      ),
+                    ),
+                    const SizedBox(width: AppSpacing.md),
+                    Expanded(
+                      child: TextFormField(
+                        controller: _colorController,
+                        focusNode: _colorFocusNode,
+                        textCapitalization: TextCapitalization.words,
+                        textInputAction: TextInputAction.next,
+                        decoration: const InputDecoration(
+                          labelText: 'Color',
+                          hintText: 'e.g. Black',
+                          helperText: 'Optional',
+                        ),
+                        validator: (val) => AppValidators.vehiclePart(
+                          val,
+                          label: 'Color',
+                          required: false,
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(height: AppSpacing.lg),
+
+          AppCard(
+            child: TextFormField(
+              controller: _notesController,
+              focusNode: _notesFocusNode,
+              maxLines: 2,
+              maxLength: 500,
+              textInputAction: TextInputAction.done,
+              decoration: const InputDecoration(
+                labelText: 'Special notes / Remarks',
+                hintText: 'Any specific instructions or customer notes...',
               ),
-              child: const Row(
-                mainAxisAlignment: MainAxisAlignment.center,
-                children: [
-                  Text(
-                    'Next Step',
-                    style: TextStyle(fontWeight: FontWeight.w700, fontSize: 15),
-                  ),
-                  SizedBox(width: 8),
-                  Icon(Icons.arrow_forward, size: 18),
-                ],
+              validator: (val) => AppValidators.optionalText(
+                val,
+                maxLength: 500,
+                label: 'Notes',
               ),
             ),
-          const SizedBox(height: 30),
+          ),
+          const SizedBox(height: 24),
         ],
       ),
     );
@@ -1199,117 +1403,44 @@ class _AddCustomerScreenState extends State<AddCustomerScreen> {
   // TAB 2: SERVICE DETAILS & DOWNPAYMENT
   // ==========================================================
   Widget _buildServiceDetailsStep() {
-    return ListView(
-      padding: const EdgeInsets.all(18),
-      children: [
-        // Top breadcrumb / persistence confirmation
-        Container(
-          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
-          decoration: BoxDecoration(
-            color: Colors.white,
-            borderRadius: BorderRadius.circular(10),
-            border: Border.all(color: AppColors.border),
-          ),
-          child: Row(
-            children: [
-              const Icon(
-                Icons.check_circle_outline,
-                color: AppColors.success,
-                size: 20,
-              ),
-              const SizedBox(width: 10),
-              Expanded(
-                child: Text(
-                  'Customer: ${_nameController.text.trim()} • Vehicle: $_selectedBrand $_selectedModel',
-                  style: const TextStyle(
-                    fontSize: 12,
-                    fontWeight: FontWeight.w600,
-                    color: AppColors.ink,
-                  ),
-                  overflow: TextOverflow.ellipsis,
-                ),
-              ),
-            ],
-          ),
+    final theme = Theme.of(context);
+    return Form(
+      key: _formKeyServices,
+      autovalidateMode: AutovalidateMode.onUserInteraction,
+      child: ListView(
+        keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
+        padding: const EdgeInsets.all(AppSpacing.xl),
+        children: [
+        Text(
+          'Services for your vehicle',
+          style: theme.textTheme.displayMedium,
         ),
-        const SizedBox(height: 18),
-
-        // Services Header & Add Button
-        Row(
-          mainAxisAlignment: MainAxisAlignment.spaceBetween,
-          children: [
-            const Expanded(
-              child: Text(
-                'Services Applied',
-                style: TextStyle(
-                  fontWeight: FontWeight.w800,
-                  fontSize: 16,
-                  color: AppColors.ink,
-                ),
-              ),
-            ),
-            FilledButton.icon(
-              onPressed: _openAddServiceDialog,
-              icon: const Icon(Icons.add, size: 16),
-              label: const Text('Add service'),
-              style: FilledButton.styleFrom(
-                backgroundColor: AppColors.burgundy,
-                foregroundColor: Colors.white,
-                minimumSize: const Size(0, 36),
-                padding: const EdgeInsets.symmetric(
-                  horizontal: 10,
-                  vertical: 6,
-                ),
-              ),
-            ),
-          ],
+        const SizedBox(height: 4),
+        Text(
+          'Choose services and assign your crew.',
+          style: theme.textTheme.bodySmall,
         ),
-        const SizedBox(height: 10),
+        const SizedBox(height: AppSpacing.lg),
 
-        const SizedBox(height: 2),
         // List of Selected Services
-        Card(
-          shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(12),
-            side: const BorderSide(color: AppColors.border),
-          ),
-          child: Padding(
-            padding: const EdgeInsets.all(16),
-            child: Column(
-              children: [
-                if (_selectedServices.isEmpty)
-                  const Padding(
-                    padding: EdgeInsets.symmetric(vertical: 24),
-                    child: Center(
-                      child: Column(
-                        children: [
-                          Icon(
-                            Icons.car_repair_outlined,
-                            color: AppColors.muted,
-                            size: 36,
-                          ),
-                          SizedBox(height: 8),
-                          Text(
-                            'No services added yet.\nTap "+ Add Service" to assign services & workers.',
-                            textAlign: TextAlign.center,
-                            style: TextStyle(
-                              color: AppColors.muted,
-                              fontSize: 13,
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-                  )
-                else
+        AppCard(
+          child: Column(
+            children: [
+              if (_selectedServices.isEmpty)
+                const EmptyState(
+                  icon: Icons.car_repair_outlined,
+                  title: 'No services added yet',
+                  hint: 'Tap "+ Add service" below to assign services and workers.',
+                )
+              else
                   ..._selectedServices.map(
                     (service) => Padding(
                       padding: const EdgeInsets.only(bottom: 12),
                       child: Container(
-                        padding: const EdgeInsets.all(12),
+                        padding: const EdgeInsets.all(AppSpacing.md),
                         decoration: BoxDecoration(
                           color: AppColors.paper,
-                          borderRadius: BorderRadius.circular(8),
+                          borderRadius: BorderRadius.circular(AppRadius.r12),
                           border: Border.all(color: AppColors.border),
                         ),
                         child: Row(
@@ -1320,29 +1451,20 @@ class _AddCustomerScreenState extends State<AddCustomerScreen> {
                                 children: [
                                   Text(
                                     service.name,
-                                    style: const TextStyle(
-                                      fontWeight: FontWeight.w700,
-                                      fontSize: 14,
-                                      color: AppColors.ink,
-                                    ),
+                                    style: theme.textTheme.titleSmall,
                                   ),
-                                  const SizedBox(height: 3),
+                                  const SizedBox(height: AppSpacing.xs),
                                   Text(
                                     'Worker: ${service.assignedEmployee.isNotEmpty ? service.assignedEmployee : 'Unassigned'}'
                                     '${service.employeeRole.isNotEmpty ? ' (${service.employeeRole})' : ''}',
-                                    style: const TextStyle(
-                                      fontSize: 12,
+                                    style: theme.textTheme.labelMedium?.copyWith(
                                       color: AppColors.burgundy,
-                                      fontWeight: FontWeight.w600,
                                     ),
                                   ),
                                   const SizedBox(height: 2),
                                   Text(
                                     'Employee 40%: ₱${service.employeeShare.toCurrency()} • Owner 60%: ₱${service.ownerShare.toCurrency()}',
-                                    style: const TextStyle(
-                                      fontSize: 11,
-                                      color: AppColors.muted,
-                                    ),
+                                    style: theme.textTheme.labelSmall,
                                   ),
                                 ],
                               ),
@@ -1350,15 +1472,12 @@ class _AddCustomerScreenState extends State<AddCustomerScreen> {
                             Column(
                               crossAxisAlignment: CrossAxisAlignment.end,
                               children: [
-                                Text(
-                                  '₱${service.price.toCurrency()}',
-                                  style: const TextStyle(
-                                    fontWeight: FontWeight.w800,
-                                    fontSize: 15,
-                                    color: AppColors.ink,
-                                  ),
+                                MoneyText(
+                                  service.price,
+                                  style: theme.textTheme.titleMedium,
                                 ),
                                 IconButton(
+                                  tooltip: 'Remove service',
                                   icon: const Icon(
                                     Icons.delete_outline,
                                     size: 20,
@@ -1381,205 +1500,175 @@ class _AddCustomerScreenState extends State<AddCustomerScreen> {
                 Row(
                   mainAxisAlignment: MainAxisAlignment.spaceBetween,
                   children: [
-                    const Text(
+                    Text(
                       'Total Due',
-                      style: TextStyle(
-                        fontWeight: FontWeight.w800,
-                        fontSize: 15,
+                      style: theme.textTheme.titleSmall?.copyWith(
                         color: AppColors.burgundy,
                       ),
                     ),
-                    Text(
-                      '₱${totalDue.toCurrency()}',
-                      style: const TextStyle(
-                        fontWeight: FontWeight.w800,
-                        fontSize: 18,
+                    MoneyText(
+                      totalDue,
+                      style: theme.textTheme.titleLarge?.copyWith(
                         color: AppColors.burgundy,
                       ),
                     ),
                   ],
                 ),
-              ],
-            ),
+                ],
+              ),
+        ),
+        const SizedBox(height: AppSpacing.md),
+        FilledButton.icon(
+          onPressed: _openAddServiceDialog,
+          icon: const Icon(Icons.add, size: 18),
+          label: const Text('Add service'),
+          style: FilledButton.styleFrom(
+            backgroundColor: AppColors.softBurgundy,
+            foregroundColor: AppColors.burgundy,
           ),
         ),
-        const SizedBox(height: 16),
+        const SizedBox(height: AppSpacing.lg),
 
         // Downpayment Card
-        Card(
-          shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(12),
-            side: const BorderSide(color: AppColors.border),
-          ),
-          child: Padding(
-            padding: const EdgeInsets.all(16),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Row(
-                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                  children: [
-                    const Text(
-                      '50% Downpayment Guide',
-                      style: TextStyle(
-                        fontWeight: FontWeight.w600,
-                        color: AppColors.ink,
-                        fontSize: 13,
-                      ),
+        AppCard(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Row(
+                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                children: [
+                  Text(
+                    '50% Downpayment Guide',
+                    style: theme.textTheme.bodyMedium?.copyWith(
+                      fontWeight: FontWeight.w600,
                     ),
-                    Text(
-                      '₱${suggestedDownPayment.toCurrency()}',
-                      style: const TextStyle(
-                        fontWeight: FontWeight.w700,
-                        color: AppColors.ink,
-                        fontSize: 13,
-                      ),
+                  ),
+                  MoneyText(
+                    suggestedDownPayment,
+                    style: theme.textTheme.titleSmall,
+                  ),
+                ],
+              ),
+              const SizedBox(height: AppSpacing.md),
+              Row(
+                children: [
+                  Expanded(
+                    flex: 4,
+                    child: Text(
+                      'Input Downpayment',
+                      style: theme.textTheme.titleSmall,
                     ),
-                  ],
-                ),
-                const SizedBox(height: 14),
-                Row(
-                  children: [
-                    const Expanded(
-                      flex: 4,
-                      child: Text(
-                        'Input Downpayment',
-                        style: TextStyle(
-                          fontWeight: FontWeight.w700,
-                          fontSize: 13,
-                          color: AppColors.ink,
+                  ),
+                  Expanded(
+                    flex: 5,
+                    child: TextFormField(
+                      controller: _paymentInputController,
+                      keyboardType: const TextInputType.numberWithOptions(
+                        decimal: true,
+                      ),
+                      textAlign: TextAlign.right,
+                      textInputAction: TextInputAction.done,
+                      inputFormatters: AppFormatters.decimalMoney(),
+                      style: theme.textTheme.titleMedium?.copyWith(
+                        fontFeatures: const [FontFeature.tabularFigures()],
+                      ),
+                      decoration: const InputDecoration(
+                        prefixText: '₱ ',
+                        contentPadding: EdgeInsets.symmetric(
+                          horizontal: AppSpacing.md,
+                          vertical: 10,
                         ),
                       ),
+                      validator: (v) => AppValidators.moneyAmount(
+                        v,
+                        label: 'Downpayment',
+                        allowZero: true,
+                        maxAllowed: totalDue,
+                        maxErrorMessage:
+                            'Cannot exceed total due (₱${totalDue.toCurrency()})',
+                      ),
+                      onChanged: (_) => setState(() {}),
                     ),
-                    Expanded(
-                      flex: 5,
-                      child: TextField(
-                        controller: _paymentInputController,
-                        keyboardType: TextInputType.number,
-                        textAlign: TextAlign.right,
-                        style: const TextStyle(
-                          fontWeight: FontWeight.w800,
-                          color: AppColors.ink,
-                          fontSize: 15,
-                        ),
-                        decoration: const InputDecoration(
-                          prefixText: '₱ ',
-                          contentPadding: EdgeInsets.symmetric(
-                            horizontal: 12,
-                            vertical: 10,
-                          ),
-                        ),
-                        onChanged: (_) => setState(() {}),
+                  ),
+                ],
+              ),
+              const SizedBox(height: AppSpacing.md),
+              Wrap(
+                alignment: WrapAlignment.end,
+                spacing: AppSpacing.sm,
+                runSpacing: AppSpacing.xs,
+                children: [
+                  OutlinedButton(
+                    style: OutlinedButton.styleFrom(
+                      foregroundColor: AppColors.inkWarm,
+                      side: const BorderSide(color: AppColors.border),
+                      minimumSize: const Size(0, 48),
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: AppSpacing.lg,
                       ),
                     ),
-                  ],
-                ),
-                const SizedBox(height: 10),
-                Row(
-                  mainAxisAlignment: MainAxisAlignment.end,
-                  children: [
-                    ActionChip(
-                      label: const Text(
-                        '₱0 (Pending)',
-                        style: TextStyle(fontSize: 11),
-                      ),
-                      onPressed: () {
-                        setState(() => _paymentInputController.text = '0');
-                      },
-                    ),
-                    const SizedBox(width: 8),
-                    ActionChip(
-                      label: Text(
-                        '50% (₱${suggestedDownPayment.toCurrency()})',
-                        style: const TextStyle(fontSize: 11),
-                      ),
-                      onPressed: () {
-                        setState(() {
-                          _paymentInputController.text = suggestedDownPayment
-                              .toCurrency();
-                        });
-                      },
-                    ),
-                  ],
-                ),
-                const Divider(height: 20),
-                Row(
-                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                  children: [
-                    const Text(
-                      'Remaining Balance',
-                      style: TextStyle(color: AppColors.muted, fontSize: 13),
-                    ),
-                    Text(
-                      '₱${remainingBalance.toCurrency()}',
-                      style: TextStyle(
-                        fontWeight: FontWeight.w800,
-                        fontSize: 14,
-                        color: remainingBalance > 0
-                            ? AppColors.statusInProgressText
-                            : AppColors.statusCompletedText,
+                    onPressed: () {
+                      setState(() => _paymentInputController.text = '0');
+                    },
+                    child: Text(
+                      '₱0 (Pending)',
+                      style: theme.textTheme.labelMedium?.copyWith(
+                        color: AppColors.inkWarm,
                       ),
                     ),
-                  ],
-                ),
-              ],
-            ),
+                  ),
+                  OutlinedButton(
+                    style: OutlinedButton.styleFrom(
+                      foregroundColor: AppColors.burgundyDark,
+                      backgroundColor: AppColors.softBurgundy,
+                      side: BorderSide.none,
+                      minimumSize: const Size(0, 48),
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: AppSpacing.lg,
+                      ),
+                    ),
+                    onPressed: () {
+                      setState(() {
+                        _paymentInputController.text = suggestedDownPayment
+                            .toCurrency();
+                      });
+                    },
+                    child: Text(
+                      '50% (₱${suggestedDownPayment.toCurrency()})',
+                      style: theme.textTheme.labelMedium?.copyWith(
+                        color: AppColors.burgundyDark,
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+              const Divider(height: AppSpacing.xl),
+              Row(
+                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                children: [
+                  Text(
+                    'Remaining Balance',
+                    style: theme.textTheme.bodySmall,
+                  ),
+                  MoneyText(
+                    remainingBalance,
+                    style: theme.textTheme.titleSmall?.copyWith(
+                      color: remainingBalance > 0
+                          ? AppColors.statusInProgressText
+                          : AppColors.statusCompletedText,
+                    ),
+                  ),
+                ],
+              ),
+            ],
           ),
         ),
         const SizedBox(height: 24),
 
-        // Navigation Buttons
-        Row(
-          children: [
-            Expanded(
-              child: OutlinedButton(
-                onPressed: () => setState(() => _currentStep = 0),
-                style: OutlinedButton.styleFrom(
-                  foregroundColor: AppColors.ink,
-                  side: const BorderSide(color: AppColors.border),
-                  minimumSize: const Size.fromHeight(50),
-                  shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(10),
-                  ),
-                ),
-                child: const Text(
-                  'Cancel',
-                  style: TextStyle(fontWeight: FontWeight.w700),
-                ),
-              ),
-            ),
-            const SizedBox(width: 14),
-            Expanded(
-              flex: 2,
-              child: FilledButton(
-                onPressed: _saveCustomerAndServices,
-                style: FilledButton.styleFrom(
-                  backgroundColor: AppColors.burgundy,
-                  minimumSize: const Size.fromHeight(50),
-                  shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(10),
-                  ),
-                ),
-                child: const Row(
-                  mainAxisAlignment: MainAxisAlignment.center,
-                  children: [
-                    Text(
-                      'Save',
-                      style: TextStyle(
-                        fontWeight: FontWeight.w800,
-                        fontSize: 15,
-                      ),
-                    ),
-                    SizedBox(width: 8),
-                    Icon(Icons.save_outlined, size: 18),
-                  ],
-                ),
-              ),
-            ),
-          ],
-        ),
-        const SizedBox(height: 30),
+        // Navigation moved to sticky bottom bar
+        const SizedBox(height: 24),
       ],
+      ),
     );
   }
 
@@ -1587,6 +1676,7 @@ class _AddCustomerScreenState extends State<AddCustomerScreen> {
   // STEP 3: REVIEW / SUMMARY SCREEN BEFORE FINAL SAVE
   // ==========================================================
   Widget _buildReviewSummaryStep() {
+    final theme = Theme.of(context);
     final totalEmpShare = _selectedServices.fold<double>(
       0.0,
       (sum, s) => sum + s.employeeShare,
@@ -1597,250 +1687,193 @@ class _AddCustomerScreenState extends State<AddCustomerScreen> {
     );
 
     return ListView(
-      padding: const EdgeInsets.all(18),
+      padding: const EdgeInsets.all(AppSpacing.xl),
       children: [
-        const Text(
+        Text(
           'Please review the booking details before final saving:',
-          style: TextStyle(
-            color: AppColors.muted,
-            fontSize: 13,
-            fontWeight: FontWeight.w600,
-          ),
+          style: theme.textTheme.bodySmall?.copyWith(fontWeight: FontWeight.w600),
         ),
-        const SizedBox(height: 14),
+        const SizedBox(height: AppSpacing.md),
 
         // Customer & Vehicle Review Card
-        Card(
-          shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(12),
-            side: const BorderSide(color: AppColors.border),
-          ),
-          child: Padding(
-            padding: const EdgeInsets.all(16),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                const Row(
-                  children: [
-                    Icon(
-                      Icons.person_pin_outlined,
-                      color: AppColors.burgundy,
-                      size: 20,
-                    ),
-                    SizedBox(width: 8),
-                    Text(
-                      'Customer & Vehicle',
-                      style: TextStyle(
-                        fontWeight: FontWeight.w800,
-                        fontSize: 15,
-                        color: AppColors.ink,
-                      ),
-                    ),
-                  ],
-                ),
-                const Divider(height: 20),
-                _summaryRow('Customer Name', _nameController.text.trim()),
-                _summaryRow('Phone Number', _phoneController.text.trim()),
-                if (_addressController.text.trim().isNotEmpty)
-                  _summaryRow('Address', _addressController.text.trim()),
-                _summaryRow(
-                  'Vehicle',
-                  '$_selectedBrand $_selectedModel'
-                      '${_plateController.text.isNotEmpty ? ' (${_plateController.text.trim()})' : ''}',
-                ),
-                if (_colorController.text.trim().isNotEmpty)
-                  _summaryRow('Color', _colorController.text.trim()),
-                if (_notesController.text.trim().isNotEmpty)
-                  _summaryRow('Notes', _notesController.text.trim()),
-              ],
-            ),
+        AppCard(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Row(
+                children: [
+                  const Icon(
+                    Icons.person_pin_outlined,
+                    color: AppColors.burgundy,
+                    size: 20,
+                  ),
+                  const SizedBox(width: AppSpacing.sm),
+                  Text(
+                    'Customer & Vehicle',
+                    style: theme.textTheme.titleMedium,
+                  ),
+                ],
+              ),
+              const Divider(height: AppSpacing.xl),
+              _summaryRow('Customer Name', _nameController.text.trim()),
+              _summaryRow('Phone Number', _phoneController.text.trim()),
+              if (_addressController.text.trim().isNotEmpty)
+                _summaryRow('Address', _addressController.text.trim()),
+              _summaryRow(
+                'Vehicle',
+                '$_selectedBrand $_selectedModel'
+                    '${_plateController.text.isNotEmpty ? ' (${_plateController.text.trim()})' : ''}',
+              ),
+              if (_colorController.text.trim().isNotEmpty)
+                _summaryRow('Color', _colorController.text.trim()),
+              if (_notesController.text.trim().isNotEmpty)
+                _summaryRow('Notes', _notesController.text.trim()),
+            ],
           ),
         ),
-        const SizedBox(height: 14),
+        const SizedBox(height: AppSpacing.md),
 
         // Services & Commissions Breakdown Card
-        Card(
-          shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(12),
-            side: const BorderSide(color: AppColors.border),
-          ),
-          child: Padding(
-            padding: const EdgeInsets.all(16),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                const Row(
-                  children: [
-                    Icon(
-                      Icons.build_circle_outlined,
-                      color: AppColors.burgundy,
-                      size: 20,
-                    ),
-                    SizedBox(width: 8),
-                    Text(
-                      'Services & Commission Breakdown',
-                      style: TextStyle(
-                        fontWeight: FontWeight.w800,
-                        fontSize: 15,
-                        color: AppColors.ink,
-                      ),
-                    ),
-                  ],
-                ),
-                const Divider(height: 20),
-                ..._selectedServices.map((service) {
-                  return Container(
-                    margin: const EdgeInsets.only(bottom: 10),
-                    padding: const EdgeInsets.all(12),
-                    decoration: BoxDecoration(
-                      color: AppColors.paper,
-                      borderRadius: BorderRadius.circular(8),
-                      border: Border.all(color: AppColors.border),
-                    ),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Row(
-                          mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                          children: [
-                            Text(
+        AppCard(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Row(
+                children: [
+                  const Icon(
+                    Icons.build_circle_outlined,
+                    color: AppColors.burgundy,
+                    size: 20,
+                  ),
+                  const SizedBox(width: AppSpacing.sm),
+                  Text(
+                    'Services & Commission Breakdown',
+                    style: theme.textTheme.titleMedium,
+                  ),
+                ],
+              ),
+              const Divider(height: AppSpacing.xl),
+              ..._selectedServices.map((service) {
+                return Container(
+                  margin: const EdgeInsets.only(bottom: AppSpacing.md),
+                  padding: const EdgeInsets.all(AppSpacing.md),
+                  decoration: BoxDecoration(
+                    color: AppColors.paper,
+                    borderRadius: BorderRadius.circular(AppRadius.r12),
+                    border: Border.all(color: AppColors.border),
+                  ),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Row(
+                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                        children: [
+                          Expanded(
+                            child: Text(
                               service.name,
-                              style: const TextStyle(
-                                fontWeight: FontWeight.w700,
-                                fontSize: 14,
-                                color: AppColors.ink,
-                              ),
+                              style: theme.textTheme.titleSmall,
                             ),
-                            Text(
-                              '₱${service.price.toCurrency()}',
-                              style: const TextStyle(
-                                fontWeight: FontWeight.w800,
-                                fontSize: 14,
-                                color: AppColors.ink,
-                              ),
-                            ),
-                          ],
-                        ),
-                        const SizedBox(height: 4),
-                        Text(
-                          'Assigned: ${service.assignedEmployee.isNotEmpty ? service.assignedEmployee : 'Unassigned'}',
-                          style: const TextStyle(
-                            fontSize: 12,
-                            color: AppColors.burgundy,
-                            fontWeight: FontWeight.w600,
                           ),
+                          MoneyText(
+                            service.price,
+                            style: theme.textTheme.titleSmall,
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: AppSpacing.xs),
+                      Text(
+                        'Assigned: ${service.assignedEmployee.isNotEmpty ? service.assignedEmployee : 'Unassigned'}',
+                        style: theme.textTheme.labelMedium?.copyWith(
+                          color: AppColors.burgundy,
                         ),
-                        const SizedBox(height: 4),
-                        Row(
-                          mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                          children: [
-                            Text(
-                              'Employee Share (40%): ₱${service.employeeShare.toCurrency()}',
-                              style: const TextStyle(
-                                fontSize: 11,
-                                color: AppColors.muted,
-                              ),
-                            ),
-                            Text(
-                              'Owner Share (60%): ₱${service.ownerShare.toCurrency()}',
-                              style: const TextStyle(
-                                fontSize: 11,
-                                color: AppColors.muted,
-                              ),
-                            ),
-                          ],
-                        ),
-                      ],
-                    ),
-                  );
-                }),
-                const Divider(height: 18),
-                _summaryRow(
-                  'Total Employee Share (40%)',
-                  '₱${totalEmpShare.toCurrency()}',
-                  highlight: true,
-                ),
-                _summaryRow(
-                  'Total Owner Share (60%)',
-                  '₱${totalOwnerShare.toCurrency()}',
-                  highlight: true,
-                ),
-              ],
-            ),
+                      ),
+                      const SizedBox(height: AppSpacing.xs),
+                      Row(
+                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                        children: [
+                          Text(
+                            'Employee Share (40%): ₱${service.employeeShare.toCurrency()}',
+                            style: theme.textTheme.labelSmall,
+                          ),
+                          Text(
+                            'Owner Share (60%): ₱${service.ownerShare.toCurrency()}',
+                            style: theme.textTheme.labelSmall,
+                          ),
+                        ],
+                      ),
+                    ],
+                  ),
+                );
+              }),
+              const Divider(height: AppSpacing.lg),
+              _summaryRow(
+                'Total Employee Share (40%)',
+                '₱${totalEmpShare.toCurrency()}',
+                highlight: true,
+              ),
+              _summaryRow(
+                'Total Owner Share (60%)',
+                '₱${totalOwnerShare.toCurrency()}',
+                highlight: true,
+              ),
+            ],
           ),
         ),
-        const SizedBox(height: 14),
+        const SizedBox(height: AppSpacing.md),
 
         // Payment Summary Card
-        Card(
-          shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(12),
-            side: const BorderSide(color: AppColors.border),
-          ),
-          child: Padding(
-            padding: const EdgeInsets.all(16),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                const Row(
-                  children: [
-                    Icon(
-                      Icons.payment_outlined,
-                      color: AppColors.burgundy,
-                      size: 20,
-                    ),
-                    SizedBox(width: 8),
-                    Text(
-                      'Payment Summary',
-                      style: TextStyle(
-                        fontWeight: FontWeight.w800,
-                        fontSize: 15,
-                        color: AppColors.ink,
-                      ),
-                    ),
-                  ],
-                ),
-                const Divider(height: 20),
-                _summaryRow(
-                  'Total Amount Due',
-                  '₱${totalDue.toCurrency()}',
-                ),
-                _summaryRow(
-                  'Initial Payment / Downpayment',
-                  '₱${enteredPayment.toCurrency()}',
-                ),
-                _summaryRow(
-                  'Remaining Balance',
-                  '₱${remainingBalance.toCurrency()}',
-                  highlight: remainingBalance > 0,
-                ),
-                const SizedBox(height: 6),
-                Row(
-                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                  children: [
-                    const Text(
-                      'Payment Status',
-                      style: TextStyle(color: AppColors.muted, fontSize: 13),
-                    ),
-                    StatusBadge(calculatedPaymentStatus),
-                  ],
-                ),
-                const SizedBox(height: 6),
-                Row(
-                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                  children: [
-                    const Text(
-                      'Service Status',
-                      style: TextStyle(color: AppColors.muted, fontSize: 13),
-                    ),
-                    StatusBadge(calculatedServiceStatus),
-                  ],
-                ),
-              ],
-            ),
+        AppCard(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Row(
+                children: [
+                  const Icon(
+                    Icons.payment_outlined,
+                    color: AppColors.burgundy,
+                    size: 20,
+                  ),
+                  const SizedBox(width: AppSpacing.sm),
+                  Text(
+                    'Payment Summary',
+                    style: theme.textTheme.titleMedium,
+                  ),
+                ],
+              ),
+              const Divider(height: AppSpacing.xl),
+              _summaryRow(
+                'Total Amount Due',
+                '₱${totalDue.toCurrency()}',
+              ),
+              _summaryRow(
+                'Initial Payment / Downpayment',
+                '₱${enteredPayment.toCurrency()}',
+              ),
+              _summaryRow(
+                'Remaining Balance',
+                '₱${remainingBalance.toCurrency()}',
+                highlight: remainingBalance > 0,
+              ),
+              const SizedBox(height: AppSpacing.xs),
+              Row(
+                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                children: [
+                  Text('Payment Status', style: theme.textTheme.bodySmall),
+                  StatusBadge(calculatedPaymentStatus),
+                ],
+              ),
+              const SizedBox(height: AppSpacing.xs),
+              Row(
+                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                children: [
+                  Text('Service Status', style: theme.textTheme.bodySmall),
+                  StatusBadge(calculatedServiceStatus),
+                ],
+              ),
+            ],
           ),
         ),
-        const SizedBox(height: 24),
+        const SizedBox(height: AppSpacing.xxl),
 
         // Back to Edit & Final Save Buttons
         Row(
@@ -1849,70 +1882,44 @@ class _AddCustomerScreenState extends State<AddCustomerScreen> {
               child: OutlinedButton(
                 onPressed: () => setState(() => _currentStep = 1),
                 style: OutlinedButton.styleFrom(
-                  foregroundColor: AppColors.ink,
+                  foregroundColor: AppColors.inkWarm,
                   side: const BorderSide(color: AppColors.border),
-                  minimumSize: const Size.fromHeight(50),
-                  shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(10),
-                  ),
                 ),
-                child: const Text(
-                  'Back to Edit',
-                  style: TextStyle(fontWeight: FontWeight.w700),
-                ),
+                child: const Text('Back to edit'),
               ),
             ),
-            const SizedBox(width: 14),
+            const SizedBox(width: AppSpacing.md),
             Expanded(
               flex: 2,
-              child: FilledButton(
+              child: FilledButton.icon(
                 onPressed: _saveCustomerAndServices,
-                style: FilledButton.styleFrom(
-                  backgroundColor: AppColors.burgundy,
-                  minimumSize: const Size.fromHeight(50),
-                  shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(10),
-                  ),
-                ),
-                child: const Row(
-                  mainAxisAlignment: MainAxisAlignment.center,
-                  children: [
-                    Icon(Icons.save_outlined, size: 20),
-                    SizedBox(width: 8),
-                    Text(
-                      'Save Booking',
-                      style: TextStyle(
-                        fontWeight: FontWeight.w800,
-                        fontSize: 16,
-                      ),
-                    ),
-                  ],
-                ),
+                icon: const Icon(Icons.save_outlined, size: 20),
+                label: const Text('Save booking'),
               ),
             ),
           ],
         ),
-        const SizedBox(height: 30),
+        const SizedBox(height: AppSpacing.xxl),
       ],
     );
   }
 
   Widget _summaryRow(String label, String value, {bool highlight = false}) {
+    final theme = Theme.of(context);
     return Padding(
-      padding: const EdgeInsets.symmetric(vertical: 4),
+      padding: const EdgeInsets.symmetric(vertical: AppSpacing.xs),
       child: Row(
         mainAxisAlignment: MainAxisAlignment.spaceBetween,
         children: [
-          Text(
-            label,
-            style: const TextStyle(color: AppColors.muted, fontSize: 13),
-          ),
-          Text(
-            value,
-            style: TextStyle(
-              fontWeight: FontWeight.w700,
-              fontSize: 13,
-              color: highlight ? AppColors.burgundy : AppColors.ink,
+          Text(label, style: theme.textTheme.bodySmall),
+          Flexible(
+            child: Text(
+              value,
+              textAlign: TextAlign.right,
+              style: theme.textTheme.titleSmall?.copyWith(
+                color: highlight ? AppColors.burgundy : AppColors.inkWarm,
+                fontFeatures: const [FontFeature.tabularFigures()],
+              ),
             ),
           ),
         ],

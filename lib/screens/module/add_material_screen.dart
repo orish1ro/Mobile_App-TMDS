@@ -1,11 +1,17 @@
 import 'dart:io';
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:image_picker/image_picker.dart';
 
 import '../../core/theme/app_colors.dart';
+import '../../core/utils/validators.dart';
 import '../../models/material.dart';
 import '../../services/app_data.dart';
+import '../../widgets/app_card.dart';
+import '../../widgets/app_dialogs.dart';
+import '../../widgets/app_snackbar.dart';
+import '../../widgets/page_container.dart';
 
 class AddMaterialScreen extends StatefulWidget {
   const AddMaterialScreen({super.key, this.material});
@@ -89,13 +95,18 @@ class _AddMaterialScreenState extends State<AddMaterialScreen> {
         0.0;
 
     // Distribute total quantity (if needed by legacy fields)
+    final cleanName = AppValidators.collapseSpaces(_receiptNameCtrl.text);
+    final cleanSupplier = AppValidators.collapseSpaces(_supplierCtrl.text);
+    for (final item in _products) {
+      item.name = AppValidators.collapseSpaces(item.name);
+    }
     int totalQty = _products.fold(0, (sum, item) => sum + item.quantity);
 
     if (widget.material == null) {
       data.addMaterial(
         MaterialItem(
-          name: _receiptNameCtrl.text.trim(),
-          supplier: _supplierCtrl.text.trim(),
+          name: cleanName,
+          supplier: cleanSupplier,
           price: 0.0, // We use totalSpend instead
           totalSpend: overallPrice,
           quantity: totalQty,
@@ -105,8 +116,8 @@ class _AddMaterialScreenState extends State<AddMaterialScreen> {
       );
     } else {
       final material = widget.material!;
-      material.name = _receiptNameCtrl.text.trim();
-      material.supplier = _supplierCtrl.text.trim();
+      material.name = cleanName;
+      material.supplier = cleanSupplier;
       material.totalSpend = overallPrice;
       material.quantity = totalQty;
       material.receiptPath = receiptPath;
@@ -114,50 +125,64 @@ class _AddMaterialScreenState extends State<AddMaterialScreen> {
       data.updateMaterial(material);
     }
 
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(
-        content: Text('${_receiptNameCtrl.text.trim()} saved successfully!'),
-        backgroundColor: AppColors.success,
-      ),
-    );
+    AppSnackbar.showSuccess(context, '$cleanName saved.');
     Navigator.pop(context, true);
   }
 
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      backgroundColor: AppColors.paper,
+      backgroundColor: AppColors.background,
       appBar: AppBar(
         title: Text(
           widget.material != null
               ? 'Edit Material Record'
               : 'Add Material Record',
+          style: Theme.of(context).textTheme.titleLarge,
         ),
         leading: IconButton(
-          icon: const Icon(Icons.arrow_back),
+          tooltip: 'Back',
+          icon: const Icon(Icons.arrow_back, color: AppColors.inkWarm),
           onPressed: () => Navigator.pop(context),
         ),
       ),
-      body: Form(
-        key: _formKey,
+      body: PageContainer(
+        maxWidth: 600,
+        child: Form(
+          key: _formKey,
+          autovalidateMode: AutovalidateMode.onUserInteraction,
         child: ListView(
-          padding: const EdgeInsets.all(18),
+          keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
+          padding: const EdgeInsets.all(AppSpacing.xl),
           children: [
             TextFormField(
               controller: _receiptNameCtrl,
+              textCapitalization: TextCapitalization.words,
+              textInputAction: TextInputAction.next,
+              maxLength: 80,
               decoration: const InputDecoration(
                 labelText: 'Receipt / Record Name *',
                 hintText: 'e.g. Hardware Store Supplies',
+                counterText: '',
               ),
               validator: (v) =>
-                  v == null || v.trim().isEmpty ? 'Required' : null,
+                  AppValidators.catalogName(v, label: 'Record name'),
             ),
             const SizedBox(height: 14),
             TextFormField(
               controller: _supplierCtrl,
+              textCapitalization: TextCapitalization.words,
+              textInputAction: TextInputAction.next,
+              maxLength: 80,
               decoration: const InputDecoration(
                 labelText: 'Supplier (Optional)',
                 hintText: 'e.g. Ace Hardware',
+                counterText: '',
+              ),
+              validator: (v) => AppValidators.catalogName(
+                v,
+                label: 'Supplier',
+                required: false,
               ),
             ),
             const SizedBox(height: 14),
@@ -166,23 +191,108 @@ class _AddMaterialScreenState extends State<AddMaterialScreen> {
               keyboardType: const TextInputType.numberWithOptions(
                 decimal: true,
               ),
+              textInputAction: TextInputAction.next,
+              inputFormatters: AppFormatters.decimalMoney(),
               decoration: const InputDecoration(
                 labelText: 'Overall Price (₱) *',
                 hintText: 'e.g. 1500',
               ),
-              validator: (v) {
-                if (v == null || v.trim().isEmpty) return 'Required';
-                if (double.tryParse(v.trim().replaceAll(',', '')) == null) {
-                  return 'Invalid number';
-                }
-                return null;
-              },
+              validator: (v) =>
+                  AppValidators.moneyAmount(v, label: 'Overall price'),
             ),
-            const SizedBox(height: 14),
-            Row(
-              children: [
-                Expanded(
-                  child: OutlinedButton.icon(
+            const SizedBox(height: 16),
+            AppCard(
+              color: AppColors.cream,
+              borderColor: Colors.transparent,
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Row(
+                    children: [
+                      const Icon(
+                        Icons.photo_library_outlined,
+                        color: AppColors.burgundy,
+                      ),
+                      const SizedBox(width: AppSpacing.md),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              'Add receipt photo',
+                              style: Theme.of(context).textTheme.titleSmall,
+                            ),
+                            Text(
+                              'Choose an image from your device (optional)',
+                              style: Theme.of(context).textTheme.bodySmall,
+                            ),
+                          ],
+                        ),
+                      ),
+                      if (receiptPath != null) ...[
+                        const SizedBox(width: 8),
+                        GestureDetector(
+                          onTap: () {
+                            showAppDialog<void>(
+                              context: context,
+                              title: 'Receipt photo',
+                              icon: Icons.receipt_long_outlined,
+                              content: (ctx) => Center(
+                                child: kIsWeb
+                                    ? const Padding(
+                                        padding: EdgeInsets.all(AppSpacing.xxl),
+                                        child: Icon(
+                                          Icons.receipt_long_outlined,
+                                          size: 64,
+                                          color: AppColors.mutedWarm,
+                                        ),
+                                      )
+                                    : ClipRRect(
+                                        borderRadius: BorderRadius.circular(
+                                          AppRadius.r16,
+                                        ),
+                                        child: Image.file(File(receiptPath!)),
+                                      ),
+                              ),
+                              actions: [
+                                FilledButton(
+                                  onPressed: () => Navigator.pop(context),
+                                  child: const Text('Close'),
+                                ),
+                              ],
+                            );
+                          },
+                          child: ClipRRect(
+                            borderRadius: BorderRadius.circular(AppRadius.r12),
+                            child: kIsWeb
+                                ? Container(
+                                    width: 44,
+                                    height: 44,
+                                    color: AppColors.neutralBg,
+                                    child: const Icon(
+                                      Icons.receipt_long_outlined,
+                                      color: AppColors.mutedWarm,
+                                      size: 22,
+                                    ),
+                                  )
+                                : Image.file(
+                                    File(receiptPath!),
+                                    width: 44,
+                                    height: 44,
+                                    fit: BoxFit.cover,
+                                  ),
+                          ),
+                        ),
+                        IconButton(
+                          icon: const Icon(Icons.close, size: 18),
+                          tooltip: 'Remove photo',
+                          onPressed: () => setState(() => receiptPath = null),
+                        ),
+                      ],
+                    ],
+                  ),
+                  const SizedBox(height: AppSpacing.md),
+                  FilledButton(
                     onPressed: () async {
                       final picker = ImagePicker();
                       final image = await picker.pickImage(
@@ -192,75 +302,34 @@ class _AddMaterialScreenState extends State<AddMaterialScreen> {
                         setState(() => receiptPath = image.path);
                       }
                     },
-                    icon: const Icon(Icons.photo_library_outlined),
-                    label: Text(
+                    style: FilledButton.styleFrom(
+                      backgroundColor: Colors.white,
+                      foregroundColor: AppColors.burgundy,
+                    ),
+                    child: Text(
                       receiptPath == null
-                          ? 'Attach Photo (Optional)'
-                          : 'Photo Attached',
+                          ? 'Choose receipt'
+                          : 'Change receipt photo',
                     ),
-                  ),
-                ),
-                if (receiptPath != null) ...[
-                  const SizedBox(width: 8),
-                  GestureDetector(
-                    onTap: () {
-                      showDialog(
-                        context: context,
-                        builder: (ctx) => Dialog(
-                          child: Stack(
-                            children: [
-                              Image.file(File(receiptPath!)),
-                              Positioned(
-                                top: 8,
-                                right: 8,
-                                child: IconButton(
-                                  icon: const CircleAvatar(
-                                    backgroundColor: Colors.black54,
-                                    child: Icon(
-                                      Icons.close,
-                                      color: Colors.white,
-                                      size: 20,
-                                    ),
-                                  ),
-                                  onPressed: () => Navigator.pop(ctx),
-                                ),
-                              ),
-                            ],
-                          ),
-                        ),
-                      );
-                    },
-                    child: ClipRRect(
-                      borderRadius: BorderRadius.circular(6),
-                      child: Image.file(
-                        File(receiptPath!),
-                        width: 44,
-                        height: 44,
-                        fit: BoxFit.cover,
-                      ),
-                    ),
-                  ),
-                  IconButton(
-                    icon: const Icon(Icons.close, size: 18),
-                    tooltip: 'Remove photo',
-                    onPressed: () => setState(() => receiptPath = null),
                   ),
                 ],
-              ],
+              ),
             ),
             const SizedBox(height: 24),
-            const Text(
+            Text(
               'Products Included',
-              style: TextStyle(fontWeight: FontWeight.w800, fontSize: 16),
+              style: Theme.of(context).textTheme.titleMedium,
             ),
             const SizedBox(height: 8),
-            SingleChildScrollView(
-              scrollDirection: Axis.horizontal,
-              child: ConstrainedBox(
-                constraints: BoxConstraints(
-                  minWidth: MediaQuery.of(context).size.width - 36,
-                ),
-                child: DataTable(
+            AppCard(
+              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 8),
+              child: SingleChildScrollView(
+                scrollDirection: Axis.horizontal,
+                child: ConstrainedBox(
+                  constraints: BoxConstraints(
+                    minWidth: MediaQuery.of(context).size.width - 52,
+                  ),
+                  child: DataTable(
                   columnSpacing: 16,
                   headingRowHeight: 40,
                   dataRowMinHeight: 60,
@@ -279,13 +348,15 @@ class _AddMaterialScreenState extends State<AddMaterialScreen> {
                             width: 180,
                             child: TextFormField(
                               initialValue: p.name,
+                              textCapitalization: TextCapitalization.words,
                               decoration: const InputDecoration(
                                 hintText: 'Item name',
                               ),
                               onChanged: (val) => p.name = val,
-                              validator: (v) => v == null || v.trim().isEmpty
-                                  ? 'Required'
-                                  : null,
+                              validator: (v) => AppValidators.catalogName(
+                                v,
+                                label: 'Product name',
+                              ),
                             ),
                           ),
                         ),
@@ -295,25 +366,25 @@ class _AddMaterialScreenState extends State<AddMaterialScreen> {
                             child: TextFormField(
                               initialValue: p.quantity.toString(),
                               keyboardType: TextInputType.number,
+                              inputFormatters:
+                                AppFormatters.digitsOnly(maxLength: 5),
                               decoration: const InputDecoration(
                                 hintText: 'Qty',
                               ),
                               onChanged: (val) =>
                                   p.quantity = int.tryParse(val) ?? 1,
-                              validator: (v) {
-                                if (v == null || v.trim().isEmpty) return 'Req';
-                                if (int.tryParse(v) == null) return 'Inv';
-                                return null;
-                              },
+                              validator: (v) =>
+                                  AppValidators.quantity(v, label: 'Qty'),
                             ),
                           ),
                         ),
                         DataCell(
                           _products.length > 1
                               ? IconButton(
+                                  tooltip: 'Remove product',
                                   icon: const Icon(
                                     Icons.remove_circle_outline,
-                                    color: Colors.redAccent,
+                                    color: AppColors.danger,
                                   ),
                                   onPressed: () => _removeProduct(index),
                                 )
@@ -325,30 +396,25 @@ class _AddMaterialScreenState extends State<AddMaterialScreen> {
                 ),
               ),
             ),
-            const SizedBox(height: 12),
+            ),
+            const SizedBox(height: AppSpacing.md),
             Align(
               alignment: Alignment.centerLeft,
               child: TextButton.icon(
                 onPressed: _addProduct,
                 icon: const Icon(Icons.add),
-                label: const Text('Add Product'),
+                label: const Text('Add product'),
               ),
             ),
             const SizedBox(height: 32),
-            SizedBox(
-              width: double.infinity,
-              height: 48,
-              child: FilledButton(
-                style: FilledButton.styleFrom(
-                  backgroundColor: AppColors.burgundy,
-                ),
-                onPressed: _save,
-                child: const Text('Save Material Record'),
-              ),
+            FilledButton(
+              onPressed: _save,
+              child: const Text('Save Material Record'),
             ),
             const SizedBox(height: 40),
           ],
         ),
+      ),
       ),
     );
   }

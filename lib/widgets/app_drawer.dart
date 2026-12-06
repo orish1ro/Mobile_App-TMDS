@@ -3,6 +3,7 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 
 import '../core/theme/app_colors.dart';
 import '../screens/auth/login_screen.dart';
+import '../screens/help/help_screen.dart';
 import '../screens/home/home_screen.dart';
 import '../screens/module/module_screen.dart';
 import '../screens/profile/profile_screen.dart';
@@ -10,260 +11,373 @@ import '../screens/reports/reports_screen.dart';
 import '../screens/service/add_service_screen.dart';
 import '../screens/settings/settings_screen.dart';
 import '../services/app_data.dart';
+import 'app_dialogs.dart';
+import 'tmds_logo.dart';
 
 class TmdsDrawer extends StatelessWidget {
   const TmdsDrawer({this.currentRoute = '', super.key});
 
   final String currentRoute;
 
-  void _confirmLogout(BuildContext context) {
-    showDialog(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        backgroundColor: Colors.white,
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
-        title: const Row(
-          children: [
-            Icon(Icons.logout, color: AppColors.burgundy, size: 22),
-            SizedBox(width: 8),
-            Text(
-              'Log out',
-              style: TextStyle(fontWeight: FontWeight.w800, fontSize: 18),
-            ),
-          ],
-        ),
-        content: const Text(
-          'Are you sure you want to log out of TMDS? You will return to the login screen.',
-          style: TextStyle(color: AppColors.ink, fontSize: 14),
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(ctx),
-            child: const Text(
-              'Cancel',
-              style: TextStyle(color: AppColors.muted),
-            ),
-          ),
-          FilledButton(
-            onPressed: () async {
-              Navigator.pop(ctx);
-              try {
-                await Supabase.instance.client.auth.signOut();
-              } catch (_) {}
-              AppData.instance.clearData();
-              if (!context.mounted) return;
-              Navigator.of(context, rootNavigator: true).pushAndRemoveUntil(
-                MaterialPageRoute(builder: (_) => const LoginScreen()),
-                (route) => false,
-              );
-            },
-            style: FilledButton.styleFrom(backgroundColor: AppColors.burgundy),
-            child: const Text('Log out'),
-          ),
-        ],
-      ),
+  @override
+  Widget build(BuildContext context) {
+    return Drawer(
+      backgroundColor: Colors.white,
+      surfaceTintColor: Colors.transparent,
+      child: TmdsSideMenu(currentRoute: currentRoute, isInDrawer: true),
     );
+  }
+}
+
+class TmdsSideMenu extends StatelessWidget {
+  const TmdsSideMenu({
+    required this.currentRoute,
+    this.isInDrawer = false,
+    this.isCollapsed = false,
+    this.onToggleCollapse,
+    super.key,
+  });
+
+  final String currentRoute;
+  final bool isInDrawer;
+  final bool isCollapsed;
+  final VoidCallback? onToggleCollapse;
+
+  Future<void> _confirmLogout(BuildContext context) async {
+    final confirmed = await showConfirmDialog(
+      context: context,
+      title: 'Log out',
+      message:
+          'Are you sure you want to log out of TMDS? You will return to the login screen.',
+      confirmLabel: 'Log out',
+      icon: Icons.logout,
+      isDanger: true,
+    );
+    if (!confirmed) return;
+
+    try {
+      await Supabase.instance.client.auth.signOut();
+    } catch (_) {}
+    AppData.instance.clearData();
+    if (!context.mounted) return;
+    Navigator.of(context, rootNavigator: true).pushAndRemoveUntil(
+      MaterialPageRoute(builder: (_) => const LoginScreen()),
+      (route) => false,
+    );
+  }
+
+  void _closeDrawerIfNeeded(BuildContext context) {
+    if (isInDrawer) {
+      Navigator.pop(context);
+    }
   }
 
   @override
   Widget build(BuildContext context) {
-    return Drawer(
+    final theme = Theme.of(context);
+    final width = isCollapsed ? 80.0 : 280.0;
+
+    return AnimatedContainer(
+      duration: const Duration(milliseconds: 200),
+      width: isInDrawer ? null : width,
+      decoration: BoxDecoration(
+        color: Colors.white,
+        border: isInDrawer
+            ? null
+            : const Border(right: BorderSide(color: AppColors.border)),
+      ),
       child: SafeArea(
-        child: ListView(
-          padding: EdgeInsets.zero,
+        child: Column(
           children: [
-            Container(
-              color: AppColors.burgundy,
-              padding: const EdgeInsets.fromLTRB(24, 26, 24, 24),
-              child: const Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
+            // Profile Header
+            Padding(
+              padding: EdgeInsets.fromLTRB(
+                isCollapsed ? 12 : 20,
+                20,
+                isCollapsed ? 12 : 16,
+                16,
+              ),
+              child: isCollapsed
+                  ? Column(
+                      children: [
+                        const TmdsLogo(size: 48),
+                        if (onToggleCollapse != null) ...[
+                          const SizedBox(height: AppSpacing.sm),
+                          IconButton(
+                            tooltip: 'Expand menu',
+                            icon: const Icon(
+                              Icons.chevron_right_rounded,
+                              color: AppColors.inkWarm,
+                            ),
+                            onPressed: onToggleCollapse,
+                          ),
+                        ],
+                      ],
+                    )
+                  : Row(
+                      children: [
+                        const TmdsLogo(size: 52),
+                        const SizedBox(width: AppSpacing.md),
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text('TMDS', style: theme.textTheme.titleLarge),
+                              const SizedBox(height: 2),
+                              Text(
+                                'admin@tmds.com',
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: theme.textTheme.bodySmall,
+                              ),
+                            ],
+                          ),
+                        ),
+                        if (onToggleCollapse != null)
+                          IconButton(
+                            tooltip: 'Collapse menu',
+                            icon: const Icon(
+                              Icons.chevron_left_rounded,
+                              color: AppColors.mutedWarm,
+                            ),
+                            onPressed: onToggleCollapse,
+                          ),
+                      ],
+                    ),
+            ),
+
+            // Grouped Navigation Items
+            Expanded(
+              child: ListView(
+                padding: EdgeInsets.symmetric(
+                  horizontal: isCollapsed ? 10 : 12,
+                  vertical: 4,
+                ),
                 children: [
-                  Image(
-                    image: AssetImage('lib/assets/logo.jpg'),
-                    height: 42,
-                    fit: BoxFit.contain,
+                  if (!isCollapsed) _sectionLabel('Operations'),
+                  _menuItem(
+                    context: context,
+                    icon: Icons.home_outlined,
+                    selectedIcon: Icons.home_rounded,
+                    label: 'Dashboard',
+                    isSelected: currentRoute == 'Dashboard',
+                    onTap: () {
+                      _closeDrawerIfNeeded(context);
+                      Navigator.pushAndRemoveUntil(
+                        context,
+                        MaterialPageRoute(
+                          builder: (_) => const HomeScreen(initialIndex: 0),
+                        ),
+                        (route) => false,
+                      );
+                    },
                   ),
-                  SizedBox(height: 14),
-                  Text(
-                    'TMDS',
-                    style: TextStyle(
-                      color: Colors.white,
-                      fontSize: 24,
-                      fontWeight: FontWeight.w800,
-                    ),
+                  _menuItem(
+                    context: context,
+                    icon: Icons.people_outline_rounded,
+                    selectedIcon: Icons.people_rounded,
+                    label: 'Customers & Services',
+                    isSelected: currentRoute == 'Customers & Services',
+                    onTap: () {
+                      _closeDrawerIfNeeded(context);
+                      Navigator.pushAndRemoveUntil(
+                        context,
+                        MaterialPageRoute(
+                          builder: (_) => const HomeScreen(initialIndex: 1),
+                        ),
+                        (route) => false,
+                      );
+                    },
                   ),
-                  Text(
-                    'Tony Marapao Car Detailing',
-                    style: TextStyle(
-                      color: Colors.white,
-                      fontSize: 14,
-                      fontWeight: FontWeight.w600,
-                    ),
+                  _menuItem(
+                    context: context,
+                    icon: Icons.add_circle_outline_rounded,
+                    selectedIcon: Icons.add_circle_rounded,
+                    label: 'Add Service',
+                    isSelected:
+                        currentRoute == 'Add Service' ||
+                        currentRoute == 'Add Service (Catalog)',
+                    onTap: () {
+                      _closeDrawerIfNeeded(context);
+                      if (currentRoute == 'Add Service' ||
+                          currentRoute == 'Add Service (Catalog)') {
+                        return;
+                      }
+                      Navigator.push(
+                        context,
+                        MaterialPageRoute(
+                          builder: (_) => const AddServiceScreen(),
+                        ),
+                      );
+                    },
                   ),
-                  SizedBox(height: 2),
-                  Text(
-                    'admin@tmds.com',
-                    style: TextStyle(color: Colors.white70, fontSize: 12),
+                  _menuItem(
+                    context: context,
+                    icon: Icons.receipt_long_outlined,
+                    selectedIcon: Icons.receipt_long_rounded,
+                    label: 'Payments',
+                    isSelected: currentRoute == 'Payments',
+                    onTap: () {
+                      _closeDrawerIfNeeded(context);
+                      Navigator.pushAndRemoveUntil(
+                        context,
+                        MaterialPageRoute(
+                          builder: (_) => const HomeScreen(initialIndex: 2),
+                        ),
+                        (route) => false,
+                      );
+                    },
+                  ),
+                  const SizedBox(height: AppSpacing.md),
+                  if (!isCollapsed) _sectionLabel('Records'),
+                  _menuItem(
+                    context: context,
+                    icon: Icons.archive_outlined,
+                    selectedIcon: Icons.archive_rounded,
+                    label: 'Archives',
+                    isSelected: currentRoute == 'Archives',
+                    onTap: () {
+                      _closeDrawerIfNeeded(context);
+                      if (currentRoute == 'Archives') return;
+                      Navigator.pushReplacement(
+                        context,
+                        MaterialPageRoute(
+                          builder: (_) =>
+                              const ModuleScreen(module: AppModule.archives),
+                        ),
+                      );
+                    },
+                  ),
+                  _menuItem(
+                    context: context,
+                    icon: Icons.badge_outlined,
+                    selectedIcon: Icons.badge_rounded,
+                    label: 'Employees',
+                    isSelected: currentRoute == 'Employees',
+                    onTap: () {
+                      _closeDrawerIfNeeded(context);
+                      if (currentRoute == 'Employees') return;
+                      Navigator.push(
+                        context,
+                        MaterialPageRoute(
+                          builder: (_) =>
+                              const ModuleScreen(module: AppModule.employees),
+                        ),
+                      );
+                    },
+                  ),
+                  _menuItem(
+                    context: context,
+                    icon: Icons.inventory_2_outlined,
+                    selectedIcon: Icons.inventory_2_rounded,
+                    label: 'Material Records',
+                    isSelected: currentRoute == 'Material Records',
+                    onTap: () {
+                      _closeDrawerIfNeeded(context);
+                      if (currentRoute == 'Material Records') return;
+                      Navigator.push(
+                        context,
+                        MaterialPageRoute(
+                          builder: (_) =>
+                              const ModuleScreen(module: AppModule.materials),
+                        ),
+                      );
+                    },
+                  ),
+                  _menuItem(
+                    context: context,
+                    icon: Icons.bar_chart_outlined,
+                    selectedIcon: Icons.bar_chart_rounded,
+                    label: 'Reports',
+                    isSelected: currentRoute == 'Reports',
+                    onTap: () {
+                      _closeDrawerIfNeeded(context);
+                      if (currentRoute == 'Reports') return;
+                      Navigator.push(
+                        context,
+                        MaterialPageRoute(
+                          builder: (_) => const ReportsScreen(),
+                        ),
+                      );
+                    },
+                  ),
+                  const SizedBox(height: AppSpacing.md),
+                  if (!isCollapsed) _sectionLabel('Account'),
+                  _menuItem(
+                    context: context,
+                    icon: Icons.person_outline_rounded,
+                    selectedIcon: Icons.person_rounded,
+                    label: 'Profile',
+                    isSelected: currentRoute == 'Profile',
+                    onTap: () {
+                      _closeDrawerIfNeeded(context);
+                      if (currentRoute == 'Profile') return;
+                      Navigator.push(
+                        context,
+                        MaterialPageRoute(
+                          builder: (_) => const ProfileScreen(),
+                        ),
+                      );
+                    },
+                  ),
+                  _menuItem(
+                    context: context,
+                    icon: Icons.help_outline_rounded,
+                    selectedIcon: Icons.help_rounded,
+                    label: 'Help & User Guide',
+                    isSelected: currentRoute == 'Help & User Guide',
+                    onTap: () {
+                      _closeDrawerIfNeeded(context);
+                      if (currentRoute == 'Help & User Guide') return;
+                      Navigator.push(
+                        context,
+                        MaterialPageRoute(
+                          builder: (_) => const HelpScreen(),
+                        ),
+                      );
+                    },
                   ),
                 ],
               ),
             ),
-            _drawerItem(
-              icon: Icons.dashboard_outlined,
-              label: 'Dashboard',
-              isSelected: currentRoute == 'Dashboard',
-              onTap: () {
-                Navigator.pop(context);
-                Navigator.pushAndRemoveUntil(
-                  context,
-                  MaterialPageRoute(
-                    builder: (_) => const HomeScreen(initialIndex: 0),
+
+            // Bottom pinned Settings & Log out
+            const Divider(height: 1, color: AppColors.border),
+            Padding(
+              padding: EdgeInsets.symmetric(
+                horizontal: isCollapsed ? 10 : 12,
+                vertical: 8,
+              ),
+              child: Column(
+                children: [
+                  _menuItem(
+                    context: context,
+                    icon: Icons.settings_outlined,
+                    selectedIcon: Icons.settings_rounded,
+                    label: 'Settings',
+                    isSelected: currentRoute == 'Settings',
+                    onTap: () {
+                      _closeDrawerIfNeeded(context);
+                      if (currentRoute == 'Settings') return;
+                      Navigator.push(
+                        context,
+                        MaterialPageRoute(
+                          builder: (_) => const SettingsScreen(),
+                        ),
+                      );
+                    },
                   ),
-                  (route) => false,
-                );
-              },
-            ),
-            _drawerItem(
-              icon: Icons.people_outline,
-              label: 'Customers & Services',
-              isSelected: currentRoute == 'Customers & Services',
-              onTap: () {
-                Navigator.pop(context);
-                Navigator.pushAndRemoveUntil(
-                  context,
-                  MaterialPageRoute(
-                    builder: (_) => const HomeScreen(initialIndex: 1),
+                  _menuItem(
+                    context: context,
+                    icon: Icons.logout_rounded,
+                    selectedIcon: Icons.logout_rounded,
+                    label: 'Log out',
+                    isSelected: false,
+                    isDanger: true,
+                    onTap: () => _confirmLogout(context),
                   ),
-                  (route) => false,
-                );
-              },
-            ),
-            _drawerItem(
-              icon: Icons.build_outlined,
-              label: 'Add Service',
-              isSelected:
-                  currentRoute == 'Add Service' ||
-                  currentRoute == 'Add Service (Catalog)',
-              onTap: () {
-                Navigator.pop(context);
-                if (currentRoute == 'Add Service' ||
-                    currentRoute == 'Add Service (Catalog)') {
-                  return;
-                }
-                Navigator.push(
-                  context,
-                  MaterialPageRoute(builder: (_) => const AddServiceScreen()),
-                );
-              },
-            ),
-            _drawerItem(
-              icon: Icons.payments_outlined,
-              label: 'Payments',
-              isSelected: currentRoute == 'Payments',
-              onTap: () {
-                Navigator.pop(context);
-                Navigator.pushAndRemoveUntil(
-                  context,
-                  MaterialPageRoute(
-                    builder: (_) => const HomeScreen(initialIndex: 2),
-                  ),
-                  (route) => false,
-                );
-              },
-            ),
-            _drawerItem(
-              icon: Icons.archive_outlined,
-              label: 'Archives',
-              isSelected: currentRoute == 'Archives',
-              onTap: () {
-                Navigator.pop(context);
-                if (currentRoute == 'Archives') return;
-                Navigator.pushReplacement(
-                  context,
-                  MaterialPageRoute(
-                    builder: (_) =>
-                        const ModuleScreen(module: AppModule.archives),
-                  ),
-                );
-              },
-            ),
-            _drawerItem(
-              icon: Icons.badge_outlined,
-              label: 'Employees',
-              isSelected: currentRoute == 'Employees',
-              onTap: () {
-                Navigator.pop(context);
-                if (currentRoute == 'Employees') return;
-                Navigator.push(
-                  context,
-                  MaterialPageRoute(
-                    builder: (_) =>
-                        const ModuleScreen(module: AppModule.employees),
-                  ),
-                );
-              },
-            ),
-            _drawerItem(
-              icon: Icons.inventory_2_outlined,
-              label: 'Material Records',
-              isSelected: currentRoute == 'Material Records',
-              onTap: () {
-                Navigator.pop(context);
-                if (currentRoute == 'Material Records') return;
-                Navigator.push(
-                  context,
-                  MaterialPageRoute(
-                    builder: (_) =>
-                        const ModuleScreen(module: AppModule.materials),
-                  ),
-                );
-              },
-            ),
-            _drawerItem(
-              icon: Icons.bar_chart_outlined,
-              label: 'Reports',
-              isSelected: currentRoute == 'Reports',
-              onTap: () {
-                Navigator.pop(context);
-                if (currentRoute == 'Reports') return;
-                Navigator.push(
-                  context,
-                  MaterialPageRoute(builder: (_) => const ReportsScreen()),
-                );
-              },
-            ),
-            const Divider(height: 24),
-            _drawerItem(
-              icon: Icons.person_outline,
-              label: 'Profile',
-              isSelected: currentRoute == 'Profile',
-              onTap: () {
-                Navigator.pop(context);
-                if (currentRoute == 'Profile') return;
-                Navigator.push(
-                  context,
-                  MaterialPageRoute(builder: (_) => const ProfileScreen()),
-                );
-              },
-            ),
-            _drawerItem(
-              icon: Icons.settings_outlined,
-              label: 'Settings',
-              isSelected: currentRoute == 'Settings',
-              onTap: () {
-                Navigator.pop(context);
-                if (currentRoute == 'Settings') return;
-                Navigator.push(
-                  context,
-                  MaterialPageRoute(builder: (_) => const SettingsScreen()),
-                );
-              },
-            ),
-            _drawerItem(
-              icon: Icons.logout,
-              label: 'Log out',
-              isSelected: false,
-              onTap: () => _confirmLogout(context),
+                ],
+              ),
             ),
           ],
         ),
@@ -271,28 +385,97 @@ class TmdsDrawer extends StatelessWidget {
     );
   }
 
-  Widget _drawerItem({
+  Widget _sectionLabel(String label) {
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(16, 4, 16, 6),
+      child: Text(
+        label.toUpperCase(),
+        style: const TextStyle(
+          fontSize: 11,
+          fontWeight: FontWeight.w700,
+          letterSpacing: 1.0,
+          color: AppColors.mutedWarm,
+        ),
+      ),
+    );
+  }
+
+  Widget _menuItem({
+    required BuildContext context,
     required IconData icon,
+    required IconData selectedIcon,
     required String label,
     required bool isSelected,
     required VoidCallback onTap,
+    bool isDanger = false,
   }) {
-    return ListTile(
-      selected: isSelected,
-      selectedTileColor: AppColors.burgundy.withValues(alpha: 0.08),
-      selectedColor: AppColors.burgundy,
-      leading: Icon(
-        icon,
-        color: isSelected ? AppColors.burgundy : AppColors.ink,
-      ),
-      title: Text(
-        label,
-        style: TextStyle(
-          fontWeight: isSelected ? FontWeight.w700 : FontWeight.w600,
-          fontSize: 14,
+    final fg = isSelected
+        ? Colors.white
+        : isDanger
+            ? AppColors.danger
+            : AppColors.inkWarm;
+
+    final item = Padding(
+      padding: const EdgeInsets.only(bottom: 4),
+      child: Semantics(
+        button: true,
+        selected: isSelected,
+        label: label,
+        child: Tooltip(
+          message: label,
+          child: Material(
+            color: isSelected ? AppColors.inkWarm : Colors.transparent,
+            shape: const StadiumBorder(),
+            clipBehavior: Clip.antiAlias,
+            child: InkWell(
+              onTap: onTap,
+              child: ConstrainedBox(
+                constraints: const BoxConstraints(minHeight: 48),
+                child: Padding(
+                  padding: EdgeInsets.symmetric(
+                    horizontal: isCollapsed ? 0 : 16,
+                    vertical: 12,
+                  ),
+                  child: isCollapsed
+                      ? Center(
+                          child: Icon(
+                            isSelected ? selectedIcon : icon,
+                            color: fg,
+                            size: 22,
+                          ),
+                        )
+                      : Row(
+                          children: [
+                            Icon(
+                              isSelected ? selectedIcon : icon,
+                              color: fg,
+                              size: 20,
+                            ),
+                            const SizedBox(width: 14),
+                            Expanded(
+                              child: Text(
+                                label,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: TextStyle(
+                                  fontWeight: isSelected || isDanger
+                                      ? FontWeight.w700
+                                      : FontWeight.w600,
+                                  fontSize: 14,
+                                  color: fg,
+                                ),
+                              ),
+                            ),
+                          ],
+                        ),
+                ),
+              ),
+            ),
+          ),
         ),
       ),
-      onTap: onTap,
     );
+
+    return item;
   }
 }

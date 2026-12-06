@@ -2,8 +2,17 @@ import 'package:tmds_app/core/utils/currency_format.dart';
 import 'package:flutter/material.dart';
 
 import '../../core/theme/app_colors.dart';
+import '../../core/utils/validators.dart';
 import '../../services/app_data.dart';
+import '../../widgets/app_card.dart';
+import '../../widgets/app_dialogs.dart';
 import '../../widgets/app_drawer.dart';
+import '../../widgets/app_filter_chips.dart';
+import '../../widgets/app_search_bar.dart';
+import '../../widgets/app_snackbar.dart';
+import '../../widgets/empty_state.dart';
+import '../../widgets/money_text.dart';
+import '../../widgets/page_container.dart';
 
 class AddServiceScreen extends StatefulWidget {
   const AddServiceScreen({super.key});
@@ -24,16 +33,19 @@ class _AddServiceScreenState extends State<AddServiceScreen> {
     'Other',
   ];
 
-  static const Map<String, Color> _categoryColors = {
-    'Car Detailer': AppColors.burgundy,
-    'Master Detailer': AppColors.burgundyDark,
-    'Car Painter': AppColors.success,
-    'Technician': AppColors.warning,
-    'Other': AppColors.muted,
-  };
-
-  Color _getColorForCategory(String category) {
-    return _categoryColors[category] ?? AppColors.burgundy;
+  static ({Color bg, Color fg}) _getCategoryTint(String category) {
+    switch (category) {
+      case 'Car Detailer':
+        return (bg: AppColors.softBurgundy, fg: AppColors.burgundy);
+      case 'Master Detailer':
+        return (bg: AppColors.infoBg, fg: AppColors.infoText);
+      case 'Car Painter':
+        return (bg: AppColors.successBg, fg: AppColors.successText);
+      case 'Technician':
+        return (bg: AppColors.warningBg, fg: AppColors.warningStrongText);
+      default:
+        return (bg: AppColors.neutralBg, fg: AppColors.mutedWarm);
+    }
   }
 
   @override
@@ -44,48 +56,31 @@ class _AddServiceScreenState extends State<AddServiceScreen> {
 
   @override
   Widget build(BuildContext context) {
+    final isWide = MediaQuery.sizeOf(context).width >= 900;
+    final theme = Theme.of(context);
     return Scaffold(
-      backgroundColor: AppColors.paper,
-      drawer: const TmdsDrawer(currentRoute: 'Add Service'),
+      backgroundColor: AppColors.background,
+      drawer: isWide ? null : const TmdsDrawer(currentRoute: 'Add Service'),
       appBar: AppBar(
-        backgroundColor: Colors.white,
-        elevation: 0.5,
-        leading: Builder(
-          builder: (context) => IconButton(
-            icon: const Icon(Icons.menu, color: AppColors.ink),
-            tooltip: 'Open menu',
-            onPressed: () => Scaffold.of(context).openDrawer(),
-          ),
-        ),
-        title: const Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text(
-              'Add Service',
-              style: TextStyle(
-                color: AppColors.ink,
-                fontWeight: FontWeight.w800,
-                fontSize: 18,
+        automaticallyImplyLeading: !isWide,
+        leading: isWide
+            ? null
+            : Builder(
+                builder: (context) => IconButton(
+                  icon: const Icon(Icons.menu, color: AppColors.inkWarm),
+                  tooltip: 'Open menu',
+                  onPressed: () => Scaffold.of(context).openDrawer(),
+                ),
               ),
-            ),
-            Text(
-              'Master Services & Pricing Catalog',
-              style: TextStyle(
-                color: AppColors.muted,
-                fontWeight: FontWeight.w500,
-                fontSize: 11,
-              ),
-            ),
-          ],
-        ),
+        title: Text('Add Service', style: theme.textTheme.titleLarge),
       ),
       floatingActionButton: FloatingActionButton.extended(
         onPressed: () => _showServiceDialog(context),
         backgroundColor: AppColors.burgundy,
         icon: const Icon(Icons.add, color: Colors.white),
-        label: const Text(
-          'Add Service',
-          style: TextStyle(color: Colors.white, fontWeight: FontWeight.w700),
+        label: Text(
+          'Add service',
+          style: theme.textTheme.labelLarge?.copyWith(color: Colors.white),
         ),
       ),
       body: ListenableBuilder(
@@ -109,131 +104,85 @@ class _AddServiceScreenState extends State<AddServiceScreen> {
             return service.category == _selectedCategoryFilter;
           }).toList();
 
-          return Column(
-            children: [
-              // Search Bar
-              Padding(
-                padding: const EdgeInsets.fromLTRB(16, 12, 16, 8),
-                child: Container(
-                  decoration: BoxDecoration(
-                    color: Colors.white,
-                    borderRadius: BorderRadius.circular(10),
-                    border: Border.all(color: AppColors.border),
+          return PageContainer(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(
+                    AppSpacing.xl,
+                    AppSpacing.md,
+                    AppSpacing.xl,
+                    AppSpacing.xs,
                   ),
-                  child: TextField(
-                    controller: _searchController,
-                    onChanged: (_) => setState(() {}),
-                    decoration: InputDecoration(
-                      prefixIcon: const Icon(Icons.search, color: AppColors.muted),
-                      suffixIcon: _searchController.text.isNotEmpty
-                          ? IconButton(
-                              icon: const Icon(Icons.clear, size: 18),
-                              onPressed: () {
-                                _searchController.clear();
-                                setState(() {});
-                              },
-                            )
-                          : null,
-                      hintText: 'Search service name or category...',
-                      hintStyle: const TextStyle(color: AppColors.muted, fontSize: 13),
-                      border: InputBorder.none,
-                      contentPadding: const EdgeInsets.symmetric(
-                        horizontal: 14,
-                        vertical: 12,
-                      ),
-                    ),
-                  ),
-                ),
-              ),
-
-              // Category Filter Chips (Full width, smooth scrolling on all phones)
-              SizedBox(
-                width: double.infinity,
-                child: SingleChildScrollView(
-                  scrollDirection: Axis.horizontal,
-                  physics: const BouncingScrollPhysics(),
-                  padding: const EdgeInsets.symmetric(horizontal: 16),
-                  child: Row(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      'All',
-                      ..._categories,
-                    ].map((cat) {
-                      final isSelected = _selectedCategoryFilter == cat;
-                      return Padding(
-                        padding: const EdgeInsets.only(right: 8),
-                        child: ChoiceChip(
-                          label: Text(cat),
-                          selected: isSelected,
-                          onSelected: (val) {
-                            if (val) {
-                              setState(() => _selectedCategoryFilter = cat);
-                            }
-                          },
-                          selectedColor: AppColors.burgundy,
-                          labelStyle: TextStyle(
-                            color: isSelected ? Colors.white : AppColors.ink,
-                            fontSize: 12,
-                            fontWeight: isSelected ? FontWeight.w700 : FontWeight.w500,
-                          ),
-                          backgroundColor: Colors.white,
-                          shape: RoundedRectangleBorder(
-                            borderRadius: BorderRadius.circular(16),
-                            side: BorderSide(
-                              color: isSelected ? AppColors.burgundy : AppColors.border,
-                            ),
-                          ),
-                        ),
-                      );
-                    }).toList(),
+                      Text(
+                        'Your detailing toolkit',
+                        style: theme.textTheme.displayMedium,
+                      ),
+                      const SizedBox(height: AppSpacing.xs),
+                      Text(
+                        'Master services & pricing catalog',
+                        style: theme.textTheme.bodySmall,
+                      ),
+                    ],
                   ),
                 ),
-              ),
-              const SizedBox(height: 8),
+                // Search Bar
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(
+                    AppSpacing.xl,
+                    AppSpacing.md,
+                    AppSpacing.xl,
+                    AppSpacing.sm,
+                  ),
+                  child: AppSearchBar(
+                    controller: _searchController,
+                    hintText: 'Search service name or category...',
+                    onChanged: (_) => setState(() {}),
+                  ),
+                ),
+
+                // Category Filter Chips
+                AppFilterChips<String>(
+                  padding: const EdgeInsets.symmetric(horizontal: AppSpacing.xl),
+                  selected: _selectedCategoryFilter,
+                  onSelected: (cat) =>
+                      setState(() => _selectedCategoryFilter = cat),
+                  items: ['All', ..._categories]
+                      .map((cat) => AppFilterChipItem(value: cat, label: cat))
+                      .toList(),
+                ),
+                const SizedBox(height: AppSpacing.sm),
 
               // Service List
               Expanded(
                 child: filteredServices.isEmpty
-                    ? Center(
-                        child: Column(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            const Icon(
-                              Icons.miscellaneous_services_outlined,
-                              size: 56,
-                              color: AppColors.muted,
-                            ),
-                            const SizedBox(height: 14),
-                            Text(
-                              query.isEmpty
-                                  ? 'No services found'
-                                  : 'No services matching "$query"',
-                              style: const TextStyle(
-                                color: AppColors.muted,
-                                fontSize: 15,
-                                fontWeight: FontWeight.w600,
-                              ),
-                            ),
-                            const SizedBox(height: 8),
-                            FilledButton.icon(
-                              onPressed: () => _showServiceDialog(context),
-                              icon: const Icon(Icons.add, size: 16),
-                              label: const Text('Add Service Now'),
-                              style: FilledButton.styleFrom(
-                                backgroundColor: AppColors.burgundy,
-                              ),
-                            ),
-                          ],
+                    ? EmptyState(
+                        icon: Icons.miscellaneous_services_outlined,
+                        title: query.isEmpty
+                            ? 'No services found'
+                            : 'No services matching "$query"',
+                        hint: 'Add a service to your master catalog to use it in bookings.',
+                        action: FilledButton.icon(
+                          onPressed: () => _showServiceDialog(context),
+                          icon: const Icon(Icons.add, size: 18),
+                          label: const Text('Add Service Now'),
                         ),
                       )
                     : ListView.separated(
                         padding: const EdgeInsets.fromLTRB(16, 8, 16, 96),
                         itemCount: filteredServices.length,
-                        separatorBuilder: (_, _) => const SizedBox(height: 10),
+                        separatorBuilder: (_, _) => const SizedBox(height: 12),
                         itemBuilder: (context, index) {
                           final service = filteredServices[index];
+                          final tint = _getCategoryTint(service.category);
                           return _ServiceCard(
                             service: service,
-                            categoryColor: _getColorForCategory(service.category),
+                            categoryBg: tint.bg,
+                            categoryFg: tint.fg,
                             onTap: () => _showServiceDialog(context, service: service),
                             onDelete: () => _confirmDelete(context, service),
                           );
@@ -241,6 +190,7 @@ class _AddServiceScreenState extends State<AddServiceScreen> {
                       ),
               ),
             ],
+          ),
           );
         },
       ),
@@ -279,8 +229,9 @@ class _AddServiceScreenState extends State<AddServiceScreen> {
           builder: (ctx, setDialogState) {
             return AlertDialog(
               backgroundColor: Colors.white,
+              surfaceTintColor: Colors.transparent,
               shape: RoundedRectangleBorder(
-                borderRadius: BorderRadius.circular(16),
+                borderRadius: BorderRadius.circular(AppRadius.r28),
               ),
               title: Row(
                 children: [
@@ -289,31 +240,31 @@ class _AddServiceScreenState extends State<AddServiceScreen> {
                     color: AppColors.burgundy,
                     size: 22,
                   ),
-                  const SizedBox(width: 8),
-                  Text(
-                    isEditing ? 'Edit Service' : 'Add New Service',
-                    style: const TextStyle(
-                      color: AppColors.ink,
-                      fontWeight: FontWeight.w800,
-                      fontSize: 18,
+                  const SizedBox(width: AppSpacing.sm),
+                  Expanded(
+                    child: Text(
+                      isEditing ? 'Edit service' : 'Add new service',
+                      style: Theme.of(ctx).textTheme.titleLarge,
                     ),
                   ),
                 ],
               ),
               content: SingleChildScrollView(
+                keyboardDismissBehavior:
+                    ScrollViewKeyboardDismissBehavior.onDrag,
                 child: Form(
                   key: formKey,
+                  autovalidateMode: AutovalidateMode.onUserInteraction,
                   child: Column(
                     mainAxisSize: MainAxisSize.min,
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
                       // Service Name
-                      const Text(
+                      Text(
                         'Service Name *',
-                        style: TextStyle(
-                          fontSize: 12,
+                        style: Theme.of(ctx).textTheme.labelMedium?.copyWith(
                           fontWeight: FontWeight.w700,
-                          color: AppColors.ink,
+                          color: AppColors.inkWarm,
                         ),
                       ),
                       const SizedBox(height: 6),
@@ -321,25 +272,20 @@ class _AddServiceScreenState extends State<AddServiceScreen> {
                         controller: nameController,
                         decoration: _inputDecoration('e.g. Ceramic Tint, Interior Shampoo'),
                         textCapitalization: TextCapitalization.words,
-                        validator: (v) {
-                          if (v == null || v.trim().isEmpty) {
-                            return 'Service name is required';
-                          }
-                          if (v.trim().length < 2) {
-                            return 'Enter at least 2 characters';
-                          }
-                          return null;
-                        },
+                        textInputAction: TextInputAction.next,
+                        maxLength: 80,
+                        buildCounter: (_, {required currentLength, required isFocused, maxLength}) => null,
+                        validator: (v) =>
+                            AppValidators.catalogName(v, label: 'Service name'),
                       ),
                       const SizedBox(height: 14),
 
                       // Default Price
-                      const Text(
+                      Text(
                         'Default Price (₱) *',
-                        style: TextStyle(
-                          fontSize: 12,
+                        style: Theme.of(ctx).textTheme.labelMedium?.copyWith(
                           fontWeight: FontWeight.w700,
-                          color: AppColors.ink,
+                          color: AppColors.inkWarm,
                         ),
                       ),
                       const SizedBox(height: 6),
@@ -349,29 +295,19 @@ class _AddServiceScreenState extends State<AddServiceScreen> {
                         keyboardType: const TextInputType.numberWithOptions(
                           decimal: true,
                         ),
-                        validator: (v) {
-                          if (v == null || v.trim().isEmpty) {
-                            return 'Price is required';
-                          }
-                          final parsed = double.tryParse(v.trim().replaceAll(',', ''));
-                          if (parsed == null) {
-                            return 'Enter a valid numeric price';
-                          }
-                          if (parsed <= 0) {
-                            return 'Price must be greater than ₱0';
-                          }
-                          return null;
-                        },
+                        textInputAction: TextInputAction.next,
+                        inputFormatters: AppFormatters.decimalMoney(),
+                        validator: (v) =>
+                            AppValidators.moneyAmount(v, label: 'Price'),
                       ),
                       const SizedBox(height: 14),
 
                       // Category
-                      const Text(
+                      Text(
                         'Category *',
-                        style: TextStyle(
-                          fontSize: 12,
+                        style: Theme.of(ctx).textTheme.labelMedium?.copyWith(
                           fontWeight: FontWeight.w700,
-                          color: AppColors.ink,
+                          color: AppColors.inkWarm,
                         ),
                       ),
                       const SizedBox(height: 6),
@@ -393,10 +329,9 @@ class _AddServiceScreenState extends State<AddServiceScreen> {
                       // Box where user can type custom category when "Other" is clicked
                       if (selectedCategory == 'Other') ...[
                         const SizedBox(height: 12),
-                        const Text(
+                        Text(
                           'Specify Other Category *',
-                          style: TextStyle(
-                            fontSize: 12,
+                          style: Theme.of(ctx).textTheme.labelMedium?.copyWith(
                             fontWeight: FontWeight.w700,
                             color: AppColors.burgundy,
                           ),
@@ -407,10 +342,15 @@ class _AddServiceScreenState extends State<AddServiceScreen> {
                           autofocus: true,
                           decoration: _inputDecoration('Enter custom category name (e.g. Tinting)'),
                           textCapitalization: TextCapitalization.words,
+                          textInputAction: TextInputAction.next,
+                          maxLength: 60,
+                          buildCounter: (_, {required currentLength, required isFocused, maxLength}) => null,
                           validator: (v) {
-                            if (selectedCategory == 'Other' &&
-                                (v == null || v.trim().isEmpty)) {
-                              return 'Please type the category name';
+                            if (selectedCategory == 'Other') {
+                              return AppValidators.catalogName(
+                                v,
+                                label: 'Category name',
+                              );
                             }
                             return null;
                           },
@@ -420,12 +360,11 @@ class _AddServiceScreenState extends State<AddServiceScreen> {
                       const SizedBox(height: 14),
 
                       // Description
-                      const Text(
+                      Text(
                         'Description (Optional)',
-                        style: TextStyle(
-                          fontSize: 12,
+                        style: Theme.of(ctx).textTheme.labelMedium?.copyWith(
                           fontWeight: FontWeight.w700,
-                          color: AppColors.ink,
+                          color: AppColors.inkWarm,
                         ),
                       ),
                       const SizedBox(height: 6),
@@ -433,7 +372,14 @@ class _AddServiceScreenState extends State<AddServiceScreen> {
                         controller: descController,
                         decoration: _inputDecoration('Scope of work, warranty, details...'),
                         maxLines: 3,
+                        maxLength: 200,
                         textCapitalization: TextCapitalization.sentences,
+                        textInputAction: TextInputAction.done,
+                        validator: (v) => AppValidators.optionalText(
+                          v,
+                          maxLength: 200,
+                          label: 'Description',
+                        ),
                       ),
                     ],
                   ),
@@ -458,13 +404,15 @@ class _AddServiceScreenState extends State<AddServiceScreen> {
 
                       final finalCategory = (selectedCategory == 'Other' &&
                               customCategoryController.text.trim().isNotEmpty)
-                          ? customCategoryController.text.trim()
+                          ? AppValidators.collapseSpaces(
+                              customCategoryController.text,
+                            )
                           : selectedCategory;
 
                       final newService = MasterService(
                         id: service?.id ??
                             'ms_${DateTime.now().millisecondsSinceEpoch}',
-                        name: nameController.text.trim(),
+                        name: AppValidators.collapseSpaces(nameController.text),
                         defaultPrice: price,
                         category: finalCategory,
                         description: descController.text.trim(),
@@ -476,29 +424,20 @@ class _AddServiceScreenState extends State<AddServiceScreen> {
                         AppData.instance.addMasterService(newService);
                       }
 
-                      ScaffoldMessenger.of(context).showSnackBar(
-                        SnackBar(
-                          content: Text(
-                            'Service "${newService.name}" saved successfully!',
-                          ),
-                          backgroundColor: AppColors.success,
-                        ),
+                      AppSnackbar.showSuccess(
+                        context,
+                        'Service "${newService.name}" saved.',
                       );
 
                       Navigator.of(ctx).pop();
                     } catch (e) {
-                      ScaffoldMessenger.of(context).showSnackBar(
-                        SnackBar(
-                          content: Text('Error saving service: ${e.toString()}'),
-                          backgroundColor: Colors.redAccent,
-                        ),
+                      AppSnackbar.showError(
+                        context,
+                        'Error saving service: ${e.toString()}',
                       );
                     }
                   },
-                  style: FilledButton.styleFrom(
-                    backgroundColor: AppColors.burgundy,
-                  ),
-                  child: Text(isEditing ? 'Save Changes' : 'Add Service'),
+                  child: Text(isEditing ? 'Save changes' : 'Add service'),
                 ),
               ],
             );
@@ -508,79 +447,52 @@ class _AddServiceScreenState extends State<AddServiceScreen> {
     );
   }
 
-  void _confirmDelete(BuildContext context, MasterService service) {
-    showDialog(
+  Future<void> _confirmDelete(
+    BuildContext context,
+    MasterService service,
+  ) async {
+    final confirmed = await showConfirmDialog(
       context: context,
-      builder: (ctx) {
-        return AlertDialog(
-          backgroundColor: Colors.white,
-          shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(16),
-          ),
-          title: const Text(
-            'Delete Service',
-            style: TextStyle(
-              color: AppColors.ink,
-              fontWeight: FontWeight.w800,
-              fontSize: 18,
-            ),
-          ),
-          content: Text(
-            'Remove "${service.name}" from master services? This action cannot be undone.',
-            style: const TextStyle(color: AppColors.ink, fontSize: 14),
-          ),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.of(ctx).pop(),
-              child: const Text('Cancel', style: TextStyle(color: AppColors.muted)),
-            ),
-            FilledButton(
-              onPressed: () {
-                try {
-                  AppData.instance.removeMasterService(service);
-                  Navigator.of(ctx).pop();
-                  ScaffoldMessenger.of(context).showSnackBar(
-                    SnackBar(
-                      content: Text('${service.name} deleted successfully.'),
-                      backgroundColor: Colors.redAccent,
-                    ),
-                  );
-                } catch (e) {
-                  ScaffoldMessenger.of(context).showSnackBar(
-                    SnackBar(
-                      content: Text('Error deleting service: ${e.toString()}'),
-                      backgroundColor: Colors.redAccent,
-                    ),
-                  );
-                }
-              },
-              style: FilledButton.styleFrom(backgroundColor: Colors.redAccent),
-              child: const Text('Delete'),
-            ),
-          ],
-        );
-      },
+      title: 'Delete service?',
+      message:
+          'Remove "${service.name}" from master services? This action cannot be undone.',
+      confirmLabel: 'Delete',
+      icon: Icons.delete_outline,
+      isDanger: true,
     );
+    if (!confirmed || !context.mounted) return;
+
+    try {
+      AppData.instance.removeMasterService(service);
+      AppSnackbar.showError(context, '${service.name} deleted.');
+    } catch (e) {
+      AppSnackbar.showError(
+        context,
+        'Error deleting service: ${e.toString()}',
+      );
+    }
   }
 
   InputDecoration _inputDecoration(String hint, {String? prefixText}) {
     return InputDecoration(
       hintText: hint,
       prefixText: prefixText,
-      hintStyle: const TextStyle(color: AppColors.muted, fontSize: 13),
       border: OutlineInputBorder(
-        borderRadius: BorderRadius.circular(10),
+        borderRadius: BorderRadius.circular(AppRadius.r16),
         borderSide: const BorderSide(color: AppColors.border),
       ),
       enabledBorder: OutlineInputBorder(
-        borderRadius: BorderRadius.circular(10),
+        borderRadius: BorderRadius.circular(AppRadius.r16),
         borderSide: const BorderSide(color: AppColors.border),
       ),
       focusedBorder: OutlineInputBorder(
-        borderRadius: BorderRadius.circular(10),
+        borderRadius: BorderRadius.circular(AppRadius.r16),
         borderSide: const BorderSide(color: AppColors.burgundy, width: 1.5),
       ),
-      contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+      contentPadding: const EdgeInsets.symmetric(
+        horizontal: AppSpacing.lg,
+        vertical: AppSpacing.md,
+      ),
     );
   }
 }
@@ -588,18 +500,21 @@ class _AddServiceScreenState extends State<AddServiceScreen> {
 class _ServiceCard extends StatelessWidget {
   const _ServiceCard({
     required this.service,
-    required this.categoryColor,
+    required this.categoryBg,
+    required this.categoryFg,
     required this.onTap,
     required this.onDelete,
   });
 
   final MasterService service;
-  final Color categoryColor;
+  final Color categoryBg;
+  final Color categoryFg;
   final VoidCallback onTap;
   final VoidCallback onDelete;
 
   @override
   Widget build(BuildContext context) {
+    final theme = Theme.of(context);
     return Dismissible(
       key: ValueKey(service.id),
       direction: DismissDirection.endToStart,
@@ -607,8 +522,8 @@ class _ServiceCard extends StatelessWidget {
         alignment: Alignment.centerRight,
         padding: const EdgeInsets.only(right: 20),
         decoration: BoxDecoration(
-          color: Colors.redAccent,
-          borderRadius: BorderRadius.circular(12),
+          color: AppColors.danger,
+          borderRadius: BorderRadius.circular(AppRadius.r24),
         ),
         child: const Icon(Icons.delete_outline, color: Colors.white),
       ),
@@ -616,127 +531,113 @@ class _ServiceCard extends StatelessWidget {
         onDelete();
         return false; // dialog handles the actual deletion
       },
-      child: Card(
-        elevation: 0,
-        shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(12),
-          side: const BorderSide(color: AppColors.border),
-        ),
-        child: InkWell(
-          borderRadius: BorderRadius.circular(12),
-          onTap: onTap,
-          child: Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
-            child: Row(
-              children: [
-                // Service info
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        service.name,
-                        style: const TextStyle(
-                          color: AppColors.ink,
-                          fontWeight: FontWeight.w700,
-                          fontSize: 15,
-                        ),
-                      ),
-                      const SizedBox(height: 4),
-                      Text(
-                        '₱${service.defaultPrice.toCurrency()}',
-                        style: const TextStyle(
-                          color: AppColors.burgundy,
-                          fontWeight: FontWeight.w700,
-                          fontSize: 14,
-                        ),
-                      ),
-                      if (service.description.isNotEmpty) ...[
-                        const SizedBox(height: 4),
-                        Text(
-                          service.description,
-                          maxLines: 2,
-                          overflow: TextOverflow.ellipsis,
-                          style: const TextStyle(
-                            color: AppColors.muted,
-                            fontSize: 12,
-                          ),
-                        ),
-                      ],
-                    ],
+      child: AppCard(
+        padding: const EdgeInsets.fromLTRB(16, 14, 8, 14),
+        onTap: onTap,
+        child: Row(
+          children: [
+            // Service info
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    service.name,
+                    style: theme.textTheme.titleSmall,
                   ),
-                ),
-                const SizedBox(width: 12),
-
-                // Category badge
-                Container(
-                  padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
-                  decoration: BoxDecoration(
-                    color: categoryColor.withValues(alpha: 0.1),
-                    borderRadius: BorderRadius.circular(8),
-                  ),
-                  child: Text(
-                    service.category,
-                    style: TextStyle(
-                      color: categoryColor,
-                      fontWeight: FontWeight.w600,
-                      fontSize: 11,
+                  const SizedBox(height: 4),
+                  MoneyText(
+                    service.defaultPrice,
+                    style: theme.textTheme.titleLarge?.copyWith(
+                      color: AppColors.burgundy,
                     ),
                   ),
-                ),
-
-                const SizedBox(width: 4),
-
-                // Overflow menu
-                PopupMenuButton<String>(
-                  icon: const Icon(Icons.more_vert, color: AppColors.muted, size: 20),
-                  shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(10),
-                  ),
-                  onSelected: (value) {
-                    if (value == 'edit') {
-                      onTap();
-                    } else if (value == 'delete') {
-                      onDelete();
-                    }
-                  },
-                  itemBuilder: (_) => const [
-                    PopupMenuItem(
-                      value: 'edit',
-                      child: Row(
-                        children: [
-                          Icon(
-                            Icons.edit_outlined,
-                            size: 18,
-                            color: AppColors.ink,
-                          ),
-                          SizedBox(width: 8),
-                          Text('Edit'),
-                        ],
-                      ),
-                    ),
-                    PopupMenuItem(
-                      value: 'delete',
-                      child: Row(
-                        children: [
-                          Icon(
-                            Icons.delete_outline,
-                            size: 18,
-                            color: Colors.redAccent,
-                          ),
-                          SizedBox(width: 8),
-                          Text(
-                            'Delete',
-                            style: TextStyle(color: Colors.redAccent),
-                          ),
-                        ],
-                      ),
+                  if (service.description.isNotEmpty) ...[
+                    const SizedBox(height: 4),
+                    Text(
+                      service.description,
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
+                      style: theme.textTheme.bodySmall,
                     ),
                   ],
-                ),
-              ],
+                ],
+              ),
             ),
-          ),
+            const SizedBox(width: 10),
+
+            // Category pill
+            Container(
+              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+              decoration: BoxDecoration(
+                color: categoryBg,
+                borderRadius: BorderRadius.circular(AppRadius.pill),
+              ),
+              child: Text(
+                service.category,
+                style: Theme.of(context).textTheme.labelSmall?.copyWith(
+                  color: categoryFg,
+                  fontWeight: FontWeight.w700,
+                ),
+              ),
+            ),
+
+            // Overflow menu with >=48dp tap area
+            ConstrainedBox(
+              constraints: const BoxConstraints(minWidth: 48, minHeight: 48),
+              child: PopupMenuButton<String>(
+                tooltip: 'Service options',
+                icon: const Icon(
+                  Icons.more_vert,
+                  color: AppColors.mutedWarm,
+                  size: 22,
+                ),
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(AppRadius.r16),
+                ),
+                onSelected: (value) {
+                  if (value == 'edit') {
+                    onTap();
+                  } else if (value == 'delete') {
+                    onDelete();
+                  }
+                },
+                itemBuilder: (_) => const [
+                  PopupMenuItem(
+                    value: 'edit',
+                    child: Row(
+                      children: [
+                        Icon(
+                          Icons.edit_outlined,
+                          size: 18,
+                          color: AppColors.inkWarm,
+                        ),
+                        SizedBox(width: 8),
+                        Text('Edit'),
+                      ],
+                    ),
+                  ),
+                  PopupMenuItem(
+                    value: 'delete',
+                    child: Row(
+                      children: [
+                        Icon(
+                          Icons.delete_outline,
+                          size: 18,
+                          color: AppColors.danger,
+                        ),
+                        SizedBox(width: 8),
+                        Text(
+                          'Delete',
+                          style: TextStyle(color: AppColors.danger),
+                        ),
+                      ],
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ],
         ),
       ),
     );

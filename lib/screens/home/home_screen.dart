@@ -2,9 +2,11 @@ import 'package:flutter/material.dart';
 
 import '../../core/theme/app_colors.dart';
 import '../../widgets/app_drawer.dart';
-import '../dashboard/dashboard_screen.dart';
+import '../../widgets/floating_nav_bar.dart';
 import '../customer/add_customer_screen.dart';
+import '../dashboard/dashboard_screen.dart';
 import '../module/module_screen.dart';
+import '../profile/profile_screen.dart';
 
 class HomeScreen extends StatefulWidget {
   const HomeScreen({this.initialIndex = 0, super.key});
@@ -16,12 +18,13 @@ class HomeScreen extends StatefulWidget {
 
 class _HomeScreenState extends State<HomeScreen> {
   late int selectedIndex;
+  bool _isRailCollapsed = true;
   final GlobalKey<ScaffoldState> _scaffoldKey = GlobalKey<ScaffoldState>();
 
   @override
   void initState() {
     super.initState();
-    selectedIndex = widget.initialIndex;
+    selectedIndex = widget.initialIndex.clamp(0, 3);
   }
 
   void openDrawerModule(AppModule module) {
@@ -48,76 +51,116 @@ class _HomeScreenState extends State<HomeScreen> {
 
   @override
   Widget build(BuildContext context) {
-    // 3 consistent main tabs: Home | Customers | Payments
-    final titles = ['Dashboard', 'Customers & Services', 'Payments'];
-
-    final pages = [
-      DashboardScreen(
-        onNavigateToCustomers: () => setState(() => selectedIndex = 1),
-        onNavigateToPayments: () => setState(() => selectedIndex = 2),
-      ),
-      const ModuleScreen(module: AppModule.customers, embedded: true),
-      const ModuleScreen(module: AppModule.payments, embedded: true),
+    final titles = [
+      'Dashboard',
+      'Customers & Services',
+      'Payments',
+      'Profile',
     ];
+    final theme = Theme.of(context);
 
-    return Scaffold(
-      key: _scaffoldKey,
-      backgroundColor: AppColors.paper,
-      appBar: AppBar(
-        backgroundColor: Colors.white,
-        elevation: 0.5,
-        leading: IconButton(
-          icon: const Icon(Icons.menu, color: AppColors.ink),
-          onPressed: () => _scaffoldKey.currentState?.openDrawer(),
-        ),
-        title: Text(
-          titles[selectedIndex],
-          style: const TextStyle(
-            color: AppColors.ink,
-            fontWeight: FontWeight.w800,
-            fontSize: 18,
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final isWide = constraints.maxWidth >= 900;
+        final bottomInset = isWide ? 0.0 : 100.0;
+
+        final pages = [
+          DashboardScreen(
+            onNavigateToCustomers: () => setState(() => selectedIndex = 1),
+            onNavigateToPayments: () => setState(() => selectedIndex = 2),
           ),
-        ),
-        actions:
-            const [], // User requested: No notification bell in upper right
-      ),
-      drawer: TmdsDrawer(currentRoute: titles[selectedIndex]),
-      body: IndexedStack(index: selectedIndex, children: pages),
-      floatingActionButton: selectedIndex == 1
-          ? FloatingActionButton.extended(
-              key: const ValueKey('home-add-customer-service-button'),
-              onPressed: _openAddCustomer,
-              backgroundColor: AppColors.burgundy,
-              foregroundColor: Colors.white,
-              icon: const Icon(Icons.add_circle_outline),
-              label: const Text('Add Customer & Service'),
-            )
-          : null,
-      // Consistent Easy Access Navigation: Home | Customers | Payments
-      bottomNavigationBar: NavigationBar(
-        selectedIndex: selectedIndex,
-        onDestinationSelected: (index) => setState(() => selectedIndex = index),
-        indicatorColor: const Color(0xffffe8e9),
-        backgroundColor: Colors.white,
-        elevation: 8,
-        destinations: const [
-          NavigationDestination(
-            icon: Icon(Icons.home_outlined),
-            selectedIcon: Icon(Icons.home, color: AppColors.burgundy),
-            label: 'Home',
+          Padding(
+            padding: EdgeInsets.only(bottom: bottomInset),
+            child: const ModuleScreen(
+              module: AppModule.customers,
+              embedded: true,
+            ),
           ),
-          NavigationDestination(
-            icon: Icon(Icons.people_outline),
-            selectedIcon: Icon(Icons.people, color: AppColors.burgundy),
-            label: 'Customers',
+          Padding(
+            padding: EdgeInsets.only(bottom: bottomInset),
+            child: const ModuleScreen(
+              module: AppModule.payments,
+              embedded: true,
+            ),
           ),
-          NavigationDestination(
-            icon: Icon(Icons.receipt_long_outlined),
-            selectedIcon: Icon(Icons.receipt_long, color: AppColors.burgundy),
-            label: 'Payments',
+          Padding(
+            padding: EdgeInsets.only(bottom: bottomInset),
+            child: const ProfileScreen(embedded: true),
           ),
-        ],
-      ),
+        ];
+
+        final content = IndexedStack(index: selectedIndex, children: pages);
+
+        if (isWide) {
+          return Scaffold(
+            key: _scaffoldKey,
+            backgroundColor: AppColors.background,
+            body: Row(
+              children: [
+                TmdsSideMenu(
+                  currentRoute: titles[selectedIndex],
+                  isCollapsed: _isRailCollapsed,
+                  onToggleCollapse: () =>
+                      setState(() => _isRailCollapsed = !_isRailCollapsed),
+                ),
+                Expanded(
+                  child: Scaffold(
+                    backgroundColor: AppColors.background,
+                    appBar: AppBar(
+                      automaticallyImplyLeading: false,
+                      title: Text(
+                        titles[selectedIndex],
+                        style: theme.textTheme.titleLarge,
+                      ),
+                      actions: [
+                        Padding(
+                          padding: const EdgeInsets.only(
+                            right: AppSpacing.lg,
+                          ),
+                          child: FilledButton.icon(
+                            onPressed: _openAddCustomer,
+                            icon: const Icon(Icons.add_rounded, size: 20),
+                            label: const Text('New booking'),
+                            style: FilledButton.styleFrom(
+                              minimumSize: const Size(0, 48),
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                    body: content,
+                  ),
+                ),
+              ],
+            ),
+          );
+        }
+
+        return Scaffold(
+          key: _scaffoldKey,
+          extendBody: true,
+          backgroundColor: AppColors.background,
+          appBar: AppBar(
+            leading: IconButton(
+              icon: const Icon(Icons.menu, color: AppColors.inkWarm),
+              tooltip: 'Open menu',
+              onPressed: () => _scaffoldKey.currentState?.openDrawer(),
+            ),
+            title: Text(
+              titles[selectedIndex],
+              style: theme.textTheme.titleLarge,
+            ),
+            actions: const [],
+          ),
+          drawer: TmdsDrawer(currentRoute: titles[selectedIndex]),
+          body: content,
+          bottomNavigationBar: FloatingNavBar(
+            selectedIndex: selectedIndex,
+            onSelectTab: (index) => setState(() => selectedIndex = index),
+            onAddPressed: _openAddCustomer,
+          ),
+        );
+      },
     );
   }
 }

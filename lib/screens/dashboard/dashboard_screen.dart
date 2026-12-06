@@ -4,6 +4,12 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 
 import '../../core/theme/app_colors.dart';
 import '../../services/app_data.dart';
+import '../../widgets/app_card.dart';
+import '../../widgets/empty_state.dart';
+import '../../widgets/money_text.dart';
+import '../../widgets/page_container.dart';
+import '../../widgets/progress_bar_paid.dart';
+import '../../widgets/skeleton_card.dart';
 import '../../widgets/status_badge.dart';
 import '../../widgets/summary_card.dart';
 import '../service/service_detail_screen.dart';
@@ -32,6 +38,26 @@ class DashboardScreen extends StatelessWidget {
     return ListenableBuilder(
       listenable: data,
       builder: (context, _) {
+        final theme = Theme.of(context);
+        if (data.isLoading) {
+          return PageContainer(
+            child: ListView(
+              padding: const EdgeInsets.fromLTRB(
+                AppSpacing.xl,
+                AppSpacing.lg,
+                AppSpacing.xl,
+                110,
+              ),
+              children: const [
+                SkeletonCard(height: 136, lines: 3),
+                SizedBox(height: 16),
+                SkeletonCard(height: 100, lines: 2),
+                SizedBox(height: 12),
+                SkeletonCard(height: 100, lines: 2),
+              ],
+            ),
+          );
+        }
         final revenue = data.bookings.fold<double>(
           0,
           (sum, b) => sum + b.actualAmountPaid,
@@ -51,100 +77,96 @@ class DashboardScreen extends StatelessWidget {
             .where((b) => b.serviceStatus == 'Completed')
             .length;
 
-        return ListView(
-          padding: const EdgeInsets.fromLTRB(18, 14, 18, 80),
+        return PageContainer(
+          child: ListView(
+            padding: const EdgeInsets.fromLTRB(
+              AppSpacing.xl,
+              AppSpacing.lg,
+              AppSpacing.xl,
+              110,
+            ),
           children: [
-            // User requested: "dashboard remove the googdmorning admin replace with welcome"
             Text(
-              'Welcome',
-              style: TextStyle(
-                color: AppColors.muted,
-                fontWeight: FontWeight.w600,
-                fontSize: 15,
+              'YOUR SHOP, AT A GLANCE',
+              style: theme.textTheme.labelSmall?.copyWith(
+                color: AppColors.mutedWarm,
+                letterSpacing: 1.0,
               ),
             ),
-            const SizedBox(height: 2),
+            const SizedBox(height: 4),
             Text(
-              adminName,
-              style: TextStyle(
-                fontSize: 24,
-                fontWeight: FontWeight.w800,
-                color: AppColors.ink,
-              ),
+              () {
+                final hour = DateTime.now().hour;
+                if (hour < 12) return 'Good morning, $adminName.';
+                if (hour < 18) return 'Good afternoon, $adminName.';
+                return 'Good evening, $adminName.';
+              }(),
+              style: theme.textTheme.displayMedium,
             ),
             const SizedBox(height: 16),
 
             // Revenue Highlight Card
             Container(
-              padding: const EdgeInsets.all(18),
+              padding: const EdgeInsets.all(20),
               decoration: BoxDecoration(
                 gradient: const LinearGradient(
                   colors: [AppColors.burgundy, AppColors.burgundyDark],
                   begin: Alignment.topLeft,
                   end: Alignment.bottomRight,
                 ),
-                borderRadius: BorderRadius.circular(16),
-                boxShadow: [
-                  BoxShadow(
-                    color: AppColors.burgundy.withValues(alpha: 0.25),
-                    blurRadius: 10,
-                    offset: const Offset(0, 4),
-                  ),
-                ],
+                borderRadius: BorderRadius.circular(AppRadius.r24),
+                boxShadow: AppShadows.softCard,
               ),
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  const Text(
-                    'Total Revenue Collected',
-                    style: TextStyle(color: Colors.white70, fontSize: 13),
-                  ),
-                  const SizedBox(height: 6),
                   Text(
-                    '₱${revenue.toCurrency()}',
-                    style: const TextStyle(
-                      color: Colors.white,
-                      fontSize: 28,
-                      fontWeight: FontWeight.w900,
+                    'Total Revenue Collected',
+                    style: theme.textTheme.labelMedium?.copyWith(
+                      color: Colors.white70,
                     ),
                   ),
-                  const SizedBox(height: 12),
-                  Row(
+                  const SizedBox(height: 6),
+                  MoneyText(
+                    revenue,
+                    style: theme.textTheme.displayLarge?.copyWith(
+                      color: Colors.white,
+                    ),
+                  ),
+                  const SizedBox(height: 14),
+                  Wrap(
+                    spacing: 8,
+                    runSpacing: 8,
                     children: [
                       Container(
                         padding: const EdgeInsets.symmetric(
-                          horizontal: 8,
-                          vertical: 4,
+                          horizontal: 10,
+                          vertical: 5,
                         ),
                         decoration: BoxDecoration(
-                          color: Colors.white.withValues(alpha: 0.2),
-                          borderRadius: BorderRadius.circular(8),
+                          color: Colors.white.withValues(alpha: 0.18),
+                          borderRadius: BorderRadius.circular(AppRadius.pill),
                         ),
                         child: Text(
                           '$completedCount Completed',
-                          style: const TextStyle(
+                          style: theme.textTheme.labelSmall?.copyWith(
                             color: Colors.white,
-                            fontSize: 11,
-                            fontWeight: FontWeight.w700,
                           ),
                         ),
                       ),
-                      const SizedBox(width: 8),
                       Container(
                         padding: const EdgeInsets.symmetric(
-                          horizontal: 8,
-                          vertical: 4,
+                          horizontal: 10,
+                          vertical: 5,
                         ),
                         decoration: BoxDecoration(
-                          color: Colors.white.withValues(alpha: 0.2),
-                          borderRadius: BorderRadius.circular(8),
+                          color: Colors.white.withValues(alpha: 0.18),
+                          borderRadius: BorderRadius.circular(AppRadius.pill),
                         ),
                         child: Text(
                           '$inProgressCount In Progress',
-                          style: const TextStyle(
+                          style: theme.textTheme.labelSmall?.copyWith(
                             color: Colors.white,
-                            fontSize: 11,
-                            fontWeight: FontWeight.w700,
                           ),
                         ),
                       ),
@@ -162,17 +184,7 @@ class DashboardScreen extends StatelessWidget {
                   child: FilledButton.icon(
                     onPressed: onNavigateToCustomers,
                     icon: const Icon(Icons.people_outline, size: 18),
-                    label: const Text(
-                      'Customers & Services',
-                      style: TextStyle(fontWeight: FontWeight.w700),
-                    ),
-                    style: FilledButton.styleFrom(
-                      backgroundColor: AppColors.burgundy,
-                      minimumSize: const Size.fromHeight(46),
-                      shape: RoundedRectangleBorder(
-                        borderRadius: BorderRadius.circular(10),
-                      ),
-                    ),
+                    label: const Text('Customers & Services'),
                   ),
                 ),
                 const SizedBox(width: 12),
@@ -180,18 +192,7 @@ class DashboardScreen extends StatelessWidget {
                   child: OutlinedButton.icon(
                     onPressed: onNavigateToPayments,
                     icon: const Icon(Icons.receipt_long, size: 18),
-                    label: const Text(
-                      'Payments',
-                      style: TextStyle(fontWeight: FontWeight.w700),
-                    ),
-                    style: OutlinedButton.styleFrom(
-                      foregroundColor: AppColors.burgundy,
-                      side: const BorderSide(color: AppColors.burgundy),
-                      minimumSize: const Size.fromHeight(46),
-                      shape: RoundedRectangleBorder(
-                        borderRadius: BorderRadius.circular(10),
-                      ),
-                    ),
+                    label: const Text('Payments'),
                   ),
                 ),
               ],
@@ -199,125 +200,139 @@ class DashboardScreen extends StatelessWidget {
             const SizedBox(height: 18),
 
             // Metric Summary Grid
-            GridView.count(
-              crossAxisCount: 2,
-              crossAxisSpacing: 12,
-              mainAxisSpacing: 12,
-              childAspectRatio: 1.35,
-              shrinkWrap: true,
-              physics: const NeverScrollableScrollPhysics(),
-              children: [
-                SummaryCard(
-                  label: 'Customers',
-                  value: '${data.bookings.length}',
-                  icon: Icons.people_outline,
-                  onTap: onNavigateToCustomers,
-                ),
-                SummaryCard(
-                  label: 'In-Progress',
-                  value: '$inProgressCount',
-                  icon: Icons.autorenew,
-                  onTap: () => Navigator.push(
-                    context,
-                    MaterialPageRoute(
-                      builder: (_) => const ModuleScreen(
-                        module: AppModule.customers,
-                        initialFilter: 'In-Progress',
+            LayoutBuilder(
+              builder: (context, constraints) {
+                final cards = [
+                  SummaryCard(
+                    label: 'Customers',
+                    value: '${data.bookings.length}',
+                    icon: Icons.people_outline,
+                    onTap: onNavigateToCustomers,
+                  ),
+                  SummaryCard(
+                    label: 'In-Progress',
+                    value: '$inProgressCount',
+                    icon: Icons.autorenew,
+                    onTap: () => Navigator.push(
+                      context,
+                      MaterialPageRoute(
+                        builder: (_) => const ModuleScreen(
+                          module: AppModule.customers,
+                          initialFilter: 'In-Progress',
+                        ),
                       ),
                     ),
                   ),
-                ),
-                SummaryCard(
-                  label: 'Pending',
-                  value: '$pendingCount',
-                  icon: Icons.schedule_outlined,
-                  onTap: () => Navigator.push(
-                    context,
-                    MaterialPageRoute(
-                      builder: (_) => const ModuleScreen(
-                        module: AppModule.customers,
-                        initialFilter: 'Pending',
+                  SummaryCard(
+                    label: 'Pending',
+                    value: '$pendingCount',
+                    icon: Icons.schedule_outlined,
+                    onTap: () => Navigator.push(
+                      context,
+                      MaterialPageRoute(
+                        builder: (_) => const ModuleScreen(
+                          module: AppModule.customers,
+                          initialFilter: 'Pending',
+                        ),
                       ),
                     ),
                   ),
-                ),
-                SummaryCard(
-                  label: 'Staff',
-                  value: '${data.employees.length}',
-                  icon: Icons.badge_outlined,
-                  onTap: () => Navigator.push(
-                    context,
-                    MaterialPageRoute(
-                      builder: (_) => const ModuleScreen(
-                        module: AppModule.employees,
+                  SummaryCard(
+                    label: 'Staff',
+                    value: '${data.employees.length}',
+                    icon: Icons.badge_outlined,
+                    onTap: () => Navigator.push(
+                      context,
+                      MaterialPageRoute(
+                        builder: (_) => const ModuleScreen(
+                          module: AppModule.employees,
+                        ),
                       ),
                     ),
                   ),
-                ),
-              ],
+                ];
+
+                if (constraints.maxWidth >= 600) {
+                  return IntrinsicHeight(
+                    child: Row(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        for (int i = 0; i < cards.length; i++) ...[
+                          if (i > 0) const SizedBox(width: 12),
+                          Expanded(child: cards[i]),
+                        ],
+                      ],
+                    ),
+                  );
+                }
+
+                return Column(
+                  children: [
+                    IntrinsicHeight(
+                      child: Row(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          Expanded(child: cards[0]),
+                          const SizedBox(width: 12),
+                          Expanded(child: cards[1]),
+                        ],
+                      ),
+                    ),
+                    const SizedBox(height: 12),
+                    IntrinsicHeight(
+                      child: Row(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          Expanded(child: cards[2]),
+                          const SizedBox(width: 12),
+                          Expanded(child: cards[3]),
+                        ],
+                      ),
+                    ),
+                  ],
+                );
+              },
             ),
             const SizedBox(height: 22),
 
-            // At a glance
-            Card(
-              elevation: 0,
-              shape: RoundedRectangleBorder(
-                borderRadius: BorderRadius.circular(14),
-                side: const BorderSide(color: AppColors.border),
-              ),
-              child: Padding(
-                padding: const EdgeInsets.all(16),
-                child: Column(
-                  children: [
-                    _metricRow(
-                      'Pending services',
-                      '$pendingCount bookings',
-                      Icons.hourglass_empty,
-                      AppColors.warning,
-                    ),
-                    const Divider(height: 20),
-                    _metricRow(
-                      'Active detailing',
-                      '$inProgressCount vehicles',
-                      Icons.directions_car_filled,
-                      AppColors.burgundy,
-                    ),
-                    const Divider(height: 20),
-                    _metricRow(
+            // Materials strip (matches 03 · Dashboard.png)
+            AppCard(
+              color: AppColors.cream,
+              borderColor: Colors.transparent,
+              child: Row(
+                children: [
+                  const Icon(
+                    Icons.inventory_2_outlined,
+                    color: AppColors.burgundy,
+                    size: 22,
+                  ),
+                  const SizedBox(width: AppSpacing.md),
+                  Expanded(
+                    child: Text(
                       'Materials in stock',
-                      '${data.materials.fold<int>(0, (sum, m) => sum + m.quantity)} items',
-                      Icons.inventory_2_outlined,
-                      AppColors.success,
+                      style: theme.textTheme.titleSmall,
                     ),
-                  ],
-                ),
+                  ),
+                  Text(
+                    '${data.materials.fold<int>(0, (sum, m) => sum + m.quantity)} items',
+                    style: theme.textTheme.titleSmall?.copyWith(
+                      color: AppColors.burgundy,
+                    ),
+                  ),
+                ],
               ),
             ),
-            const SizedBox(height: 22),
+            const SizedBox(height: 20),
 
             // Recent Bookings Header
             Row(
               mainAxisAlignment: MainAxisAlignment.spaceBetween,
               children: [
-                const Text(
-                  'Recent bookings',
-                  style: TextStyle(
-                    fontSize: 17,
-                    fontWeight: FontWeight.w800,
-                    color: AppColors.ink,
-                  ),
-                ),
+                Text('Recent bookings', style: theme.textTheme.titleMedium),
                 if (data.bookings.isNotEmpty)
                   TextButton(
                     onPressed: onNavigateToCustomers,
-                    child: const Text(
-                      'View all',
-                      style: TextStyle(
-                        color: AppColors.burgundy,
-                        fontWeight: FontWeight.w700,
-                        fontSize: 13,
-                      ),
-                    ),
+                    child: const Text('View all'),
                   ),
               ],
             ),
@@ -325,99 +340,93 @@ class DashboardScreen extends StatelessWidget {
 
             // Clean state if no bookings yet
             if (data.bookings.isEmpty)
-              Card(
-                elevation: 0,
-                shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(12),
-                  side: const BorderSide(color: AppColors.border),
-                ),
-                child: const Padding(
-                  padding: EdgeInsets.symmetric(vertical: 24, horizontal: 16),
-                  child: Center(
-                    child: Text(
-                      'No bookings added yet.\nTap "Add Customer" above to enter a new booking.',
-                      textAlign: TextAlign.center,
-                      style: TextStyle(color: AppColors.muted),
-                    ),
-                  ),
+              const AppCard(
+                child: EmptyState(
+                  icon: Icons.directions_car_outlined,
+                  title: 'No bookings added yet',
+                  hint: 'Tap "Customers & Services" above to enter a new booking.',
                 ),
               )
             else
               ...(data.bookings.toList()..sort((a, b) => b.createdAt.compareTo(a.createdAt)))
                   .take(4)
                   .map(
-                    (booking) => Card(
-                      elevation: 0,
-                      margin: const EdgeInsets.only(bottom: 10),
-                      shape: RoundedRectangleBorder(
-                        borderRadius: BorderRadius.circular(12),
-                        side: const BorderSide(color: AppColors.border),
+                    (booking) => AppCard(
+                      margin: const EdgeInsets.only(bottom: 12),
+                      onTap: () => Navigator.push(
+                        context,
+                        MaterialPageRoute(
+                          builder: (_) =>
+                              ServiceDetailScreen(booking: booking),
+                        ),
                       ),
-                      child: ListTile(
-                        contentPadding: const EdgeInsets.symmetric(
-                          horizontal: 14,
-                          vertical: 4,
-                        ),
-                        onTap: () => Navigator.push(
-                          context,
-                          MaterialPageRoute(
-                            builder: (_) =>
-                                ServiceDetailScreen(booking: booking),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Row(
+                            children: [
+                              const CircleAvatar(
+                                backgroundColor: AppColors.softBurgundy,
+                                child: Icon(
+                                  Icons.car_repair,
+                                  color: AppColors.burgundy,
+                                ),
+                              ),
+                              const SizedBox(width: 12),
+                              Expanded(
+                                child: Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    Text(
+                                      booking.customerName,
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
+                                      style: theme.textTheme.titleSmall,
+                                    ),
+                                    const SizedBox(height: 2),
+                                    Text(
+                                      '${booking.createdAt.month}/${booking.createdAt.day}/${booking.createdAt.year} ${booking.createdAt.hour}:${booking.createdAt.minute.toString().padLeft(2, '0')} • ${booking.vehicleDisplay}',
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
+                                      style: theme.textTheme.bodySmall,
+                                    ),
+                                  ],
+                                ),
+                              ),
+                              const SizedBox(width: 8),
+                              StatusBadge(booking.serviceStatus),
+                            ],
                           ),
-                        ),
-                        leading: CircleAvatar(
-                          backgroundColor: AppColors.burgundyLight,
-                          child: const Icon(
-                            Icons.car_repair,
-                            color: AppColors.burgundy,
+                          const SizedBox(height: 12),
+                          ProgressBarPaid(
+                            value: booking.totalAmount > 0
+                                ? booking.actualAmountPaid / booking.totalAmount
+                                : 0,
                           ),
-                        ),
-                        title: Text(
-                          booking.customerName,
-                          style: const TextStyle(fontWeight: FontWeight.w700),
-                        ),
-                        subtitle: Text(
-                          '${booking.createdAt.month}/${booking.createdAt.day}/${booking.createdAt.year} ${booking.createdAt.hour}:${booking.createdAt.minute.toString().padLeft(2, '0')}\n${booking.vehicleDisplay} • ₱${booking.totalAmount.toCurrency()}',
-                        ),
-                        trailing: StatusBadge(booking.serviceStatus),
+                          const SizedBox(height: 8),
+                          Row(
+                            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                            children: [
+                              Text(
+                                'Paid ₱${booking.actualAmountPaid.toCurrency()}',
+                                style: theme.textTheme.bodySmall,
+                              ),
+                              MoneyText(
+                                booking.totalAmount,
+                                style: theme.textTheme.titleSmall?.copyWith(
+                                  color: AppColors.burgundy,
+                                ),
+                              ),
+                            ],
+                          ),
+                        ],
                       ),
                     ),
                   ),
           ],
-        );
+        ),
+      );
       },
-    );
-  }
-
-  Widget _metricRow(
-    String label,
-    String value,
-    IconData icon,
-    Color iconColor,
-  ) {
-    return Row(
-      children: [
-        Icon(icon, color: iconColor, size: 22),
-        const SizedBox(width: 12),
-        Expanded(
-          child: Text(
-            label,
-            style: const TextStyle(
-              color: AppColors.muted,
-              fontSize: 13,
-              fontWeight: FontWeight.w500,
-            ),
-          ),
-        ),
-        Text(
-          value,
-          style: const TextStyle(
-            fontWeight: FontWeight.w800,
-            color: AppColors.ink,
-            fontSize: 14,
-          ),
-        ),
-      ],
     );
   }
 }

@@ -1,9 +1,14 @@
-import 'package:tmds_app/core/utils/currency_format.dart';
 import 'package:flutter/material.dart';
 
 import '../../core/theme/app_colors.dart';
 import '../../models/customer_booking.dart';
 import '../../services/app_data.dart';
+import '../../widgets/app_card.dart';
+import '../../widgets/app_dialogs.dart';
+import '../../widgets/app_snackbar.dart';
+import '../../widgets/money_text.dart';
+import '../../widgets/page_container.dart';
+import '../../widgets/progress_bar_paid.dart';
 import '../../widgets/status_badge.dart';
 
 class ServiceDetailScreen extends StatefulWidget {
@@ -26,31 +31,20 @@ class _ServiceDetailScreenState extends State<ServiceDetailScreen> {
   Future<void> _changeServiceStatus(String newStatus) async {
     if (newStatus == 'Archived') {
       if (_booking.serviceStatus != 'Released') {
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(
-            content: Text('Only released services can be archived'),
-          ),
+        AppSnackbar.showWarning(
+          context,
+          'Only released services can be archived.',
         );
         return;
       }
-      final confirmed = await showDialog<bool>(
+      final confirmed = await showConfirmDialog(
         context: context,
-        builder: (ctx) => AlertDialog(
-          title: const Text('Archive service?'),
-          content: const Text('Are you sure you want to archive this service?'),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.pop(ctx, false),
-              child: const Text('Cancel'),
-            ),
-            FilledButton(
-              onPressed: () => Navigator.pop(ctx, true),
-              child: const Text('Archive'),
-            ),
-          ],
-        ),
+        title: 'Archive service?',
+        message: 'Are you sure you want to archive this service?',
+        confirmLabel: 'Archive',
+        icon: Icons.archive_outlined,
       );
-      if (confirmed != true) return;
+      if (!confirmed) return;
       if (AppData.instance.archiveBooking(_booking.id) && mounted) {
         Navigator.pop(context);
       }
@@ -59,70 +53,47 @@ class _ServiceDetailScreenState extends State<ServiceDetailScreen> {
 
     if (newStatus == 'Released') {
       if (_booking.balance > 0) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(
-            content: Text('Cannot release! The payment must be fully paid first.'),
-            backgroundColor: Colors.redAccent,
-          ),
+        AppSnackbar.showError(
+          context,
+          'Cannot release. The payment must be fully paid first.',
         );
         return;
       }
-      final confirmed = await showDialog<bool>(
+      final confirmed = await showConfirmDialog(
         context: context,
-        builder: (ctx) => AlertDialog(
-          title: const Text('Release vehicle?'),
-          content: const Text('Do you really want to release this vehicle? Once released, it will automatically go to archives.'),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.pop(ctx, false),
-              child: const Text('Cancel'),
-            ),
-            FilledButton(
-              onPressed: () => Navigator.pop(ctx, true),
-              child: const Text('Release'),
-            ),
-          ],
-        ),
+        title: 'Release vehicle?',
+        message:
+            'Do you really want to release this vehicle? Once released, it will automatically go to archives.',
+        confirmLabel: 'Release',
+        icon: Icons.directions_car_outlined,
       );
-      if (confirmed != true) return;
-      
+      if (!confirmed) return;
+
       AppData.instance.updateBookingServiceStatus(_booking.id, 'Released');
       AppData.instance.archiveBooking(_booking.id);
-      
+
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(
-            content: Text('Vehicle released and moved to archives'),
-            backgroundColor: AppColors.success,
-          ),
-        );
+        AppSnackbar.showSuccess(context, 'Vehicle released');
         Navigator.pop(context);
       }
       return;
     }
 
     if (_booking.serviceStatus == 'Released') {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text('Once released, you cannot go back to Completed, In-Progress, etc.'),
-          backgroundColor: Colors.redAccent,
-        ),
+      AppSnackbar.showError(
+        context,
+        'Once released, you cannot go back to Completed, In-Progress, etc.',
       );
       return;
     }
-    
+
     try {
       final errorMessage = AppData.instance.updateBookingServiceStatus(
         _booking.id,
         newStatus,
       );
       if (errorMessage != null) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text(errorMessage),
-            backgroundColor: Colors.redAccent,
-          ),
-        );
+        AppSnackbar.showError(context, errorMessage);
         return;
       }
       setState(
@@ -130,19 +101,9 @@ class _ServiceDetailScreenState extends State<ServiceDetailScreen> {
           (booking) => booking.id == _booking.id,
         ),
       );
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text('Service Status updated to $newStatus'),
-          backgroundColor: AppColors.burgundy,
-        ),
-      );
+      AppSnackbar.showInfo(context, 'Service status updated to $newStatus.');
     } catch (e) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text('Error updating status: $e'),
-          backgroundColor: Colors.redAccent,
-        ),
-      );
+      AppSnackbar.showError(context, 'Error updating status: $e');
     }
   }
 
@@ -151,98 +112,77 @@ class _ServiceDetailScreenState extends State<ServiceDetailScreen> {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      backgroundColor: AppColors.paper,
+      backgroundColor: AppColors.background,
       appBar: AppBar(
-        backgroundColor: Colors.white,
-        elevation: 0.5,
         leading: IconButton(
-          icon: const Icon(Icons.arrow_back, color: AppColors.ink),
+          tooltip: 'Back',
+          icon: const Icon(Icons.arrow_back, color: AppColors.inkWarm),
           onPressed: () => Navigator.pop(context),
         ),
-        title: const Text(
+        title: Text(
           'Service Details',
-          style: TextStyle(
-            color: AppColors.ink,
-            fontWeight: FontWeight.w800,
-            fontSize: 18,
-          ),
+          style: Theme.of(context).textTheme.titleLarge,
         ),
       ),
-      body: ListView(
-        padding: const EdgeInsets.all(18),
+      body: PageContainer(
+        maxWidth: 600,
+        child: ListView(
+          padding: const EdgeInsets.all(AppSpacing.xl),
         children: [
           // Customer Summary Card
-          Card(
-            shape: RoundedRectangleBorder(
-              borderRadius: BorderRadius.circular(12),
-              side: const BorderSide(color: AppColors.border),
-            ),
-            child: Padding(
-              padding: const EdgeInsets.all(16),
-              child: Column(
+          AppCard(
+            child: Column(
                 children: [
                   Row(
                     mainAxisAlignment: MainAxisAlignment.spaceBetween,
                     children: [
-                      const Text(
+                      Text(
                         'Customer Name',
-                        style: TextStyle(color: AppColors.muted, fontSize: 13),
+                        style: Theme.of(context).textTheme.bodySmall,
                       ),
                       Text(
                         _booking.customerName,
-                        style: const TextStyle(
-                          fontWeight: FontWeight.w700,
-                          color: AppColors.ink,
-                          fontSize: 14,
-                        ),
+                        style: Theme.of(context).textTheme.titleSmall,
                       ),
                     ],
                   ),
-                  const SizedBox(height: 8),
+                  const SizedBox(height: AppSpacing.sm),
                   Row(
                     mainAxisAlignment: MainAxisAlignment.spaceBetween,
                     children: [
-                      const Text(
+                      Text(
                         'Phone Number',
-                        style: TextStyle(color: AppColors.muted, fontSize: 13),
+                        style: Theme.of(context).textTheme.bodySmall,
                       ),
                       Text(
                         _booking.phone.isNotEmpty ? _booking.phone : 'N/A',
-                        style: const TextStyle(
-                          fontWeight: FontWeight.w600,
-                          color: AppColors.ink,
-                          fontSize: 13,
-                        ),
+                        style: Theme.of(context).textTheme.titleSmall,
                       ),
                     ],
                   ),
-                  const SizedBox(height: 8),
+                  const SizedBox(height: AppSpacing.sm),
                   Row(
                     mainAxisAlignment: MainAxisAlignment.spaceBetween,
                     children: [
-                      const Text(
+                      Text(
                         'Vehicle',
-                        style: TextStyle(color: AppColors.muted, fontSize: 13),
+                        style: Theme.of(context).textTheme.bodySmall,
                       ),
                       Text(
                         _booking.vehicleDisplay,
-                        style: const TextStyle(
-                          fontWeight: FontWeight.w600,
-                          color: AppColors.ink,
-                          fontSize: 13,
-                        ),
+                        style: Theme.of(context).textTheme.titleSmall,
                       ),
                     ],
                   ),
-                  const Divider(height: 20),
+                  const Divider(height: AppSpacing.xl),
 
                   // Separate Service Status & Payment Status
                   Row(
                     mainAxisAlignment: MainAxisAlignment.spaceBetween,
                     children: [
-                      const Text(
+                      Text(
                         'Service Status',
-                        style: TextStyle(color: AppColors.muted, fontSize: 13),
+                        style: Theme.of(context).textTheme.bodySmall,
                       ),
                       Row(
                         children: [
@@ -285,209 +225,174 @@ class _ServiceDetailScreenState extends State<ServiceDetailScreen> {
                   Row(
                     mainAxisAlignment: MainAxisAlignment.spaceBetween,
                     children: [
-                      const Text(
+                      Text(
                         'Payment Status',
-                        style: TextStyle(color: AppColors.muted, fontSize: 13),
+                        style: Theme.of(context).textTheme.bodySmall,
                       ),
                       Row(children: [StatusBadge(_booking.paymentStatus)]),
                     ],
                   ),
                 ],
               ),
-            ),
           ),
+          const SizedBox(height: 16),
+
+          // 4-Step Service Status Stepper (matches 07 · Booking detail.png)
+          _StatusProgressStepper(currentStatus: _booking.serviceStatus),
           const SizedBox(height: 20),
 
           // Services Applied Section
-          const Text(
+          Text(
             'Services Applied',
-            style: TextStyle(
-              fontWeight: FontWeight.w800,
-              fontSize: 15,
-              color: AppColors.ink,
-            ),
+            style: Theme.of(context).textTheme.titleMedium,
           ),
           const SizedBox(height: 8),
 
-          Card(
-            shape: RoundedRectangleBorder(
-              borderRadius: BorderRadius.circular(12),
-              side: const BorderSide(color: AppColors.border),
-            ),
-            child: Padding(
-              padding: const EdgeInsets.all(16),
-              child: Column(
-                children: [
-                  ..._booking.services.map(
-                    (service) => Padding(
-                      padding: const EdgeInsets.only(bottom: 12),
-                      child: Row(
-                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                        children: [
-                          Expanded(
-                            child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                                Text(
-                                  service.name,
-                                  style: const TextStyle(
-                                    fontWeight: FontWeight.w600,
-                                    fontSize: 14,
-                                    color: AppColors.ink,
+          AppCard(
+            child: Column(
+              children: [
+                ..._booking.services.map(
+                  (service) => Padding(
+                    padding: const EdgeInsets.only(bottom: 12),
+                    child: Row(
+                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                      children: [
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(
+                                service.name,
+                                style: Theme.of(context).textTheme.titleSmall,
+                              ),
+                              if (service.assignedWorkers.isNotEmpty)
+                                Padding(
+                                  padding: const EdgeInsets.only(top: 2),
+                                  child: Text(
+                                    'Assigned: ${service.assignedWorkers.join(', ')}',
+                                    style: Theme.of(context).textTheme.bodySmall,
                                   ),
                                 ),
-                                if (service.assignedWorkers.isNotEmpty)
-                                  Padding(
-                                    padding: const EdgeInsets.only(top: 2),
-                                    child: Text(
-                                      'Assigned: ${service.assignedWorkers.join(', ')}',
-                                      style: const TextStyle(
-                                        fontSize: 11,
-                                        color: AppColors.muted,
-                                      ),
-                                    ),
-                                  ),
-                              ],
-                            ),
+                            ],
                           ),
-                          Text(
-                            '₱${service.price.toCurrency()}',
-                            style: const TextStyle(
-                              fontWeight: FontWeight.w700,
-                              fontSize: 14,
-                              color: AppColors.ink,
-                            ),
-                          ),
-                        ],
-                      ),
+                        ),
+                        MoneyText(
+                          service.price,
+                          style: Theme.of(context).textTheme.titleSmall,
+                        ),
+                      ],
                     ),
                   ),
-                  const Divider(height: 18),
-                  Row(
-                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                    children: [
-                      const Text(
-                        'Total Due',
-                        style: TextStyle(
-                          fontWeight: FontWeight.w800,
-                          fontSize: 15,
-                          color: AppColors.burgundy,
-                        ),
+                ),
+                const Divider(height: 18, color: AppColors.border),
+                Row(
+                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                  children: [
+                    Text(
+                      'Total Due',
+                      style: Theme.of(context).textTheme.titleMedium?.copyWith(
+                        color: AppColors.burgundy,
                       ),
-                      Text(
-                        '₱${_booking.totalAmount.toCurrency()}',
-                        style: const TextStyle(
-                          fontWeight: FontWeight.w800,
-                          fontSize: 16,
-                          color: AppColors.burgundy,
-                        ),
+                    ),
+                    MoneyText(
+                      _booking.totalAmount,
+                      style: Theme.of(context).textTheme.titleMedium?.copyWith(
+                        color: AppColors.burgundy,
                       ),
-                    ],
-                  ),
-                ],
-              ),
+                    ),
+                  ],
+                ),
+              ],
             ),
           ),
           const SizedBox(height: 16),
 
           // Payment Summary & Installment Record Card
-          Card(
-            shape: RoundedRectangleBorder(
-              borderRadius: BorderRadius.circular(12),
-              side: const BorderSide(color: AppColors.border),
-            ),
-            child: Padding(
-              padding: const EdgeInsets.all(16),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Row(
-                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                    children: [
-                      const Text(
-                        'Total Due',
-                        style: TextStyle(fontWeight: FontWeight.w600),
+          AppCard(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                ProgressBarPaid(
+                  value: _booking.totalAmount > 0
+                      ? _booking.actualAmountPaid / _booking.totalAmount
+                      : 0,
+                ),
+                const SizedBox(height: 12),
+                Row(
+                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                  children: [
+                    const Text(
+                      'Total Due',
+                      style: TextStyle(fontWeight: FontWeight.w600),
+                    ),
+                    MoneyText(_booking.totalAmount),
+                  ],
+                ),
+                const SizedBox(height: 6),
+                Row(
+                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                  children: [
+                    const Text(
+                      'Total Paid',
+                      style: TextStyle(fontWeight: FontWeight.w600),
+                    ),
+                    MoneyText(
+                      _booking.actualAmountPaid,
+                      style: const TextStyle(color: AppColors.successText),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 6),
+                Row(
+                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                  children: [
+                    const Text(
+                      'Remaining Balance',
+                      style: TextStyle(fontWeight: FontWeight.w800),
+                    ),
+                    MoneyText(
+                      _booking.balance,
+                      style: TextStyle(
+                        color: _booking.balance > 0
+                            ? AppColors.burgundy
+                            : AppColors.successText,
                       ),
-                      Text(
-                        '₱${_booking.totalAmount.toCurrency()}',
-                        style: const TextStyle(fontWeight: FontWeight.w700),
-                      ),
-                    ],
-                  ),
-                  const SizedBox(height: 6),
-                  Row(
-                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                    children: [
-                      const Text(
-                        'Total Paid',
-                        style: TextStyle(fontWeight: FontWeight.w600),
-                      ),
-                      Text(
-                        '₱${_booking.actualAmountPaid.toCurrency()}',
-                        style: const TextStyle(
-                          fontWeight: FontWeight.w700,
-                          color: AppColors.success,
-                        ),
-                      ),
-                    ],
-                  ),
-                  const SizedBox(height: 6),
-                  Row(
-                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                    children: [
-                      const Text(
-                        'Remaining Balance',
-                        style: TextStyle(fontWeight: FontWeight.w800),
-                      ),
-                      Text(
-                        '₱${_booking.balance.toCurrency()}',
-                        style: TextStyle(
-                          fontWeight: FontWeight.w800,
-                          color: _booking.balance > 0
-                              ? AppColors.burgundy
-                              : AppColors.success,
-                        ),
-                      ),
-                    ],
-                  ),
-                  const SizedBox(height: 14),
-                  const Text(
-                    'Payments are recorded in the Payments section.',
-                    style: TextStyle(color: AppColors.muted, fontSize: 12),
-                  ),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 14),
+                Text(
+                  'Payments are recorded in the Payments section.',
+                  style: Theme.of(context).textTheme.bodySmall,
+                ),
 
                   // Payment History Audit Trail
                   if (_booking.paymentHistory.isNotEmpty) ...[
-                    const Divider(height: 24),
-                    const Text(
+                    const Divider(height: AppSpacing.xxl),
+                    Text(
                       'Payment History',
-                      style: TextStyle(
-                        fontWeight: FontWeight.w800,
-                        fontSize: 13,
-                        color: AppColors.ink,
-                      ),
+                      style: Theme.of(context).textTheme.titleSmall,
                     ),
-                    const SizedBox(height: 8),
+                    const SizedBox(height: AppSpacing.sm),
                     ..._booking.paymentHistory.map(
                       (txn) => Padding(
-                        padding: const EdgeInsets.only(bottom: 6),
+                        padding: const EdgeInsets.only(bottom: AppSpacing.xs),
                         child: Row(
                           mainAxisAlignment: MainAxisAlignment.spaceBetween,
                           children: [
-                            Text(
-                              '${txn.date.month}/${txn.date.day}/${txn.date.year} (${txn.method})${txn.note.isNotEmpty ? ' - ${txn.note}' : ''}',
-                              style: const TextStyle(
-                                fontSize: 12,
-                                color: AppColors.muted,
+                            Expanded(
+                              child: Text(
+                                '${txn.date.month}/${txn.date.day}/${txn.date.year} (${txn.method})${txn.note.isNotEmpty ? ' - ${txn.note}' : ''}',
+                                maxLines: 2,
+                                overflow: TextOverflow.ellipsis,
+                                style: Theme.of(context).textTheme.bodySmall,
                               ),
                             ),
-                            Text(
-                              '₱${txn.amount.toCurrency()}',
-                              style: const TextStyle(
-                                fontWeight: FontWeight.w700,
-                                fontSize: 13,
-                                color: AppColors.success,
-                              ),
+                            const SizedBox(width: AppSpacing.md),
+                            MoneyText(
+                              txn.amount,
+                              style: Theme.of(context).textTheme.titleSmall
+                                  ?.copyWith(color: AppColors.success),
                             ),
                           ],
                         ),
@@ -495,7 +400,6 @@ class _ServiceDetailScreenState extends State<ServiceDetailScreen> {
                     ),
                   ],
                 ],
-              ),
             ),
           ),
           const SizedBox(height: 16),
@@ -503,36 +407,25 @@ class _ServiceDetailScreenState extends State<ServiceDetailScreen> {
           // Delete Service Button
           OutlinedButton.icon(
             onPressed: () async {
-              final confirmed = await showDialog<bool>(
+              final confirmed = await showConfirmDialog(
                 context: context,
-                builder: (dialogContext) => AlertDialog(
-                  title: const Text('Delete service record?'),
-                  content: const Text(
+                title: 'Delete service record?',
+                message:
                     'This will delete the service and all related payment logs.',
-                  ),
-                  actions: [
-                    TextButton(
-                      onPressed: () => Navigator.pop(dialogContext, false),
-                      child: const Text('Cancel'),
-                    ),
-                    FilledButton(
-                      onPressed: () => Navigator.pop(dialogContext, true),
-                      child: const Text('Delete'),
-                    ),
-                  ],
-                ),
+                confirmLabel: 'Delete',
+                icon: Icons.delete_outline,
+                isDanger: true,
               );
-              if (confirmed == true && context.mounted) {
+              if (confirmed && context.mounted) {
                 AppData.instance.removeBooking(_booking.id);
                 Navigator.pop(context);
               }
             },
             icon: const Icon(Icons.delete_outline),
-            label: const Text('Delete Service Record'),
+            label: const Text('Delete service record'),
             style: OutlinedButton.styleFrom(
-              foregroundColor: Colors.red,
-              side: const BorderSide(color: Colors.red),
-              minimumSize: const Size.fromHeight(48),
+              foregroundColor: AppColors.danger,
+              side: const BorderSide(color: AppColors.danger),
             ),
           ),
           const SizedBox(height: 14),
@@ -540,6 +433,63 @@ class _ServiceDetailScreenState extends State<ServiceDetailScreen> {
           const SizedBox(height: 30),
         ],
       ),
+      ),
+    );
+  }
+}
+
+class _StatusProgressStepper extends StatelessWidget {
+  const _StatusProgressStepper({required this.currentStatus});
+
+  final String currentStatus;
+
+  static const _steps = ['Pending', 'In Progress', 'Completed', 'Released'];
+
+  int get _activeIndex {
+    final lower = currentStatus.trim().toLowerCase();
+    if (lower == 'released') return 3;
+    if (lower == 'completed' || lower == 'complete') return 2;
+    if (lower == 'in progress' || lower == 'in-progress' || lower == 'working') {
+      return 1;
+    }
+    return 0;
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final active = _activeIndex;
+    return Row(
+      children: [
+        for (int i = 0; i < _steps.length; i++) ...[
+          if (i > 0) const SizedBox(width: 6),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Container(
+                  height: 4,
+                  decoration: BoxDecoration(
+                    color: i <= active ? AppColors.burgundy : AppColors.border,
+                    borderRadius: BorderRadius.circular(AppRadius.pill),
+                  ),
+                ),
+                const SizedBox(height: 6),
+                Text(
+                  _steps[i],
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: Theme.of(context).textTheme.labelSmall?.copyWith(
+                    fontWeight: i == active ? FontWeight.w700 : FontWeight.w500,
+                    color: i <= active
+                        ? AppColors.burgundy
+                        : AppColors.mutedWarm,
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ],
+      ],
     );
   }
 }

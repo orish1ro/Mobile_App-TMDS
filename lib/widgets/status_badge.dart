@@ -20,34 +20,42 @@ class StatusBadge extends StatelessWidget {
         fg = AppColors.statusInProgressText;
         break;
       case 'pending':
-        bg = AppColors.statusPendingBg;
-        fg = AppColors.statusPendingText;
+        bg = AppColors.infoBg;
+        fg = AppColors.infoText;
         break;
       case 'completed':
       case 'complete':
       case 'fully paid':
+      case 'paid':
       case 'active':
       case 'released':
-        bg = AppColors.statusCompletedBg;
-        fg = AppColors.statusCompletedText;
+        bg = AppColors.successBg;
+        fg = AppColors.successText;
         break;
       case 'down payment paid':
       case 'balance due':
-        bg = const Color(0xfffef3c7);
-        fg = const Color(0xffb45309);
+      case 'partial':
+      case 'partially paid':
+        bg = AppColors.warningBg;
+        fg = AppColors.warningStrongText;
         break;
+      case 'unpaid':
+        bg = AppColors.dangerBg;
+        fg = AppColors.dangerText;
+        break;
+      case 'archived':
       default:
-        bg = const Color(0xfff1f5f9);
-        fg = AppColors.muted;
+        bg = AppColors.neutralBg;
+        fg = AppColors.mutedWarm;
         break;
     }
 
     return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
       decoration: BoxDecoration(
         color: bg,
-        borderRadius: BorderRadius.circular(12),
-        border: Border.all(color: fg.withValues(alpha: 0.2), width: 0.8),
+        borderRadius: BorderRadius.circular(AppRadius.pill),
+        border: Border.all(color: fg.withValues(alpha: 0.18), width: 0.8),
       ),
       child: Text(
         status,

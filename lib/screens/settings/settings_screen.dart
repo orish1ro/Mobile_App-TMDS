@@ -2,8 +2,14 @@ import 'package:flutter/material.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 import '../../core/theme/app_colors.dart';
+import '../../core/utils/validators.dart';
+import '../../widgets/app_card.dart';
+import '../../widgets/app_dialogs.dart';
 import '../../widgets/app_drawer.dart';
+import '../../widgets/app_snackbar.dart';
+import '../../widgets/page_container.dart';
 import '../auth/login_screen.dart';
+import '../help/help_screen.dart';
 import '../module/module_screen.dart';
 import '../../services/app_data.dart';
 
@@ -17,105 +23,56 @@ class SettingsScreen extends StatefulWidget {
 class _SettingsScreenState extends State<SettingsScreen> {
 
   // ── Delete all archives ───────────────────────────────
-  void _confirmDeleteAllArchives() {
-    showDialog(
+  Future<void> _confirmDeleteAllArchives() async {
+    final confirmed = await showConfirmDialog(
       context: context,
-      builder: (ctx) => AlertDialog(
-        backgroundColor: Colors.white,
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
-        title: const Row(
-          children: [
-            Icon(Icons.delete_forever, color: Colors.redAccent, size: 22),
-            SizedBox(width: 8),
-            Text(
-              'Delete All Archives?',
-              style: TextStyle(fontWeight: FontWeight.w800, fontSize: 17),
-            ),
-          ],
-        ),
-        content: const Text(
+      title: 'Delete all archives?',
+      message:
           'This will permanently delete ALL archived records. This action cannot be undone.',
-          style: TextStyle(color: AppColors.ink, fontSize: 14),
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(ctx),
-            child: const Text('Cancel', style: TextStyle(color: AppColors.muted)),
-          ),
-          FilledButton(
-            onPressed: () {
-              Navigator.pop(ctx);
-              AppData.instance.deleteAllArchives();
-              if (mounted) {
-                ScaffoldMessenger.of(context).showSnackBar(
-                  const SnackBar(
-                    content: Text('All archived records deleted.'),
-                    backgroundColor: Colors.redAccent,
-                  ),
-                );
-              }
-            },
-            style: FilledButton.styleFrom(backgroundColor: Colors.redAccent),
-            child: const Text('Delete All'),
-          ),
-        ],
-      ),
+      confirmLabel: 'Delete',
+      icon: Icons.delete_forever,
+      isDanger: true,
     );
+    if (!confirmed) return;
+
+    AppData.instance.deleteAllArchives();
+    if (mounted) {
+      AppSnackbar.showError(context, 'All archived records deleted.');
+    }
   }
 
   // ── Logout ──────────────────────────────────────────────
-  void _confirmLogout() {
-    showDialog(
+  Future<void> _confirmLogout() async {
+    final confirmed = await showConfirmDialog(
       context: context,
-      builder: (ctx) => AlertDialog(
-        backgroundColor: Colors.white,
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
-        title: const Row(
-          children: [
-            Icon(Icons.logout, color: AppColors.burgundy, size: 22),
-            SizedBox(width: 8),
-            Text(
-              'Log out',
-              style: TextStyle(fontWeight: FontWeight.w800, fontSize: 18),
-            ),
-          ],
-        ),
-        content: const Text(
+      title: 'Log out',
+      message:
           'Are you sure you want to log out of TMDS? You will return to the sign in screen.',
-          style: TextStyle(color: AppColors.ink, fontSize: 14),
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(ctx),
-            child: const Text('Cancel', style: TextStyle(color: AppColors.muted)),
-          ),
-          FilledButton(
-            onPressed: () async {
-              Navigator.pop(ctx);
-              try {
-                await Supabase.instance.client.auth.signOut();
-              } catch (_) {}
-              AppData.instance.clearData();
-              if (!mounted) return;
-              Navigator.pushAndRemoveUntil(
-                context,
-                MaterialPageRoute(builder: (_) => const LoginScreen()),
-                (route) => false,
-              );
-            },
-            style: FilledButton.styleFrom(backgroundColor: AppColors.burgundy),
-            child: const Text('Log out'),
-          ),
-        ],
-      ),
+      confirmLabel: 'Log out',
+      icon: Icons.logout,
+      isDanger: true,
+    );
+    if (!confirmed) return;
+
+    try {
+      await Supabase.instance.client.auth.signOut();
+    } catch (_) {}
+    AppData.instance.clearData();
+    if (!mounted) return;
+    Navigator.pushAndRemoveUntil(
+      context,
+      MaterialPageRoute(builder: (_) => const LoginScreen()),
+      (route) => false,
     );
   }
 
   // ── Change Password ──────────────────────────────────────
   void _openChangePasswordDialog() {
+    final formKey              = GlobalKey<FormState>();
     final currentPwController  = TextEditingController();
     final newPwController      = TextEditingController();
     final confirmPwController  = TextEditingController();
+    final userEmail = Supabase.instance.client.auth.currentUser?.email ?? '';
     bool obscureCurrent  = true;
     bool obscureNew      = true;
     bool obscureConfirm  = true;
@@ -124,232 +81,302 @@ class _SettingsScreenState extends State<SettingsScreen> {
     showDialog(
       context: context,
       builder: (ctx) => StatefulBuilder(
-        builder: (ctx, setModal) => AlertDialog(
-          backgroundColor: Colors.white,
-          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(18)),
-          title: const Row(
-            children: [
-              Icon(Icons.lock_reset, color: AppColors.burgundy, size: 22),
-              SizedBox(width: 8),
-              Text(
-                'Change Password',
-                style: TextStyle(fontWeight: FontWeight.w800, fontSize: 17),
-              ),
-            ],
-          ),
-          content: SingleChildScrollView(
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
+        builder: (ctx, setModal) {
+          final pwText = newPwController.text;
+          final strength = AppValidators.passwordStrengthScore(
+            pwText,
+            email: userEmail,
+          );
+          final checks = AppValidators.passwordRuleChecks(
+            pwText,
+            email: userEmail,
+          );
+          final Color strengthColor;
+          final String strengthLabel;
+          if (pwText.isEmpty) {
+            strengthColor = AppColors.border;
+            strengthLabel = 'Enter a strong password';
+          } else if (strength < 0.45) {
+            strengthColor = AppColors.danger;
+            strengthLabel = 'Weak';
+          } else if (strength < 0.85) {
+            strengthColor = AppColors.warning;
+            strengthLabel = 'Fair';
+          } else {
+            strengthColor = AppColors.success;
+            strengthLabel = 'Strong';
+          }
+
+          return AlertDialog(
+            backgroundColor: Colors.white,
+            surfaceTintColor: Colors.transparent,
+            shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(AppRadius.r28),
+            ),
+            title: Row(
               children: [
-                const Text(
-                  'Enter your current password, then your new password below.',
-                  style: TextStyle(fontSize: 13, color: AppColors.muted),
-                ),
-                const SizedBox(height: 16),
-
-                // Current password
-                TextField(
-                  controller: currentPwController,
-                  obscureText: obscureCurrent,
-                  decoration: InputDecoration(
-                    labelText: 'Current Password',
-                    prefixIcon: const Icon(Icons.lock_outline),
-                    border: const OutlineInputBorder(),
-                    suffixIcon: IconButton(
-                      icon: Icon(obscureCurrent
-                          ? Icons.visibility_outlined
-                          : Icons.visibility_off_outlined),
-                      onPressed: () =>
-                          setModal(() => obscureCurrent = !obscureCurrent),
-                    ),
-                  ),
-                ),
-                const SizedBox(height: 12),
-
-                // New password
-                TextField(
-                  controller: newPwController,
-                  obscureText: obscureNew,
-                  decoration: InputDecoration(
-                    labelText: 'New Password',
-                    prefixIcon: const Icon(Icons.lock_open_outlined),
-                    border: const OutlineInputBorder(),
-                    suffixIcon: IconButton(
-                      icon: Icon(obscureNew
-                          ? Icons.visibility_outlined
-                          : Icons.visibility_off_outlined),
-                      onPressed: () =>
-                          setModal(() => obscureNew = !obscureNew),
-                    ),
-                  ),
-                ),
-                const SizedBox(height: 12),
-
-                // Confirm new password
-                TextField(
-                  controller: confirmPwController,
-                  obscureText: obscureConfirm,
-                  decoration: InputDecoration(
-                    labelText: 'Confirm New Password',
-                    prefixIcon: const Icon(Icons.lock_outlined),
-                    border: const OutlineInputBorder(),
-                    suffixIcon: IconButton(
-                      icon: Icon(obscureConfirm
-                          ? Icons.visibility_outlined
-                          : Icons.visibility_off_outlined),
-                      onPressed: () =>
-                          setModal(() => obscureConfirm = !obscureConfirm),
-                    ),
+                const Icon(Icons.lock_reset, color: AppColors.burgundy, size: 22),
+                const SizedBox(width: AppSpacing.sm),
+                Expanded(
+                  child: Text(
+                    'Change password',
+                    style: Theme.of(ctx).textTheme.titleLarge,
                   ),
                 ),
               ],
             ),
-          ),
-          actions: [
-            TextButton(
-              onPressed: isLoading ? null : () => Navigator.pop(ctx),
-              child: const Text('Cancel', style: TextStyle(color: AppColors.muted)),
-            ),
-            FilledButton(
-              style: FilledButton.styleFrom(
-                backgroundColor: AppColors.burgundy,
-                foregroundColor: Colors.white,
+            content: SingleChildScrollView(
+              child: Form(
+                key: formKey,
+                autovalidateMode: AutovalidateMode.onUserInteraction,
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      'Enter your current password, then your new password below.',
+                      style: Theme.of(ctx).textTheme.bodySmall,
+                    ),
+                    const SizedBox(height: 16),
+
+                    // Current password
+                    TextFormField(
+                      controller: currentPwController,
+                      obscureText: obscureCurrent,
+                      textInputAction: TextInputAction.next,
+                      autofillHints: const [AutofillHints.password],
+                      decoration: InputDecoration(
+                        labelText: 'Current Password',
+                        prefixIcon: const Icon(Icons.lock_outline),
+                        border: const OutlineInputBorder(),
+                        suffixIcon: IconButton(
+                          tooltip: obscureCurrent ? 'Show password' : 'Hide password',
+                          icon: Icon(obscureCurrent
+                              ? Icons.visibility_outlined
+                              : Icons.visibility_off_outlined),
+                          onPressed: () =>
+                              setModal(() => obscureCurrent = !obscureCurrent),
+                        ),
+                      ),
+                      validator: AppValidators.loginPassword,
+                    ),
+                    const SizedBox(height: 12),
+
+                    // New password
+                    TextFormField(
+                      controller: newPwController,
+                      obscureText: obscureNew,
+                      textInputAction: TextInputAction.next,
+                      autofillHints: const [AutofillHints.newPassword],
+                      onChanged: (_) => setModal(() {}),
+                      decoration: InputDecoration(
+                        labelText: 'New Password',
+                        prefixIcon: const Icon(Icons.lock_open_outlined),
+                        border: const OutlineInputBorder(),
+                        suffixIcon: IconButton(
+                          tooltip: obscureNew ? 'Show password' : 'Hide password',
+                          icon: Icon(obscureNew
+                              ? Icons.visibility_outlined
+                              : Icons.visibility_off_outlined),
+                          onPressed: () =>
+                              setModal(() => obscureNew = !obscureNew),
+                        ),
+                      ),
+                      validator: (v) => AppValidators.strongPassword(
+                        v,
+                        email: userEmail,
+                      ),
+                    ),
+                    const SizedBox(height: 8),
+
+                    // Live strength bar + rule checklist
+                    Row(
+                      children: [
+                        Expanded(
+                          child: ClipRRect(
+                            borderRadius: BorderRadius.circular(AppRadius.pill),
+                            child: LinearProgressIndicator(
+                              value: pwText.isEmpty ? 0.0 : strength,
+                              minHeight: 6,
+                              backgroundColor: AppColors.background,
+                              valueColor: AlwaysStoppedAnimation<Color>(strengthColor),
+                            ),
+                          ),
+                        ),
+                        const SizedBox(width: 8),
+                        Text(
+                          strengthLabel,
+                          style: Theme.of(ctx).textTheme.labelSmall?.copyWith(
+                            fontWeight: FontWeight.w700,
+                            color: pwText.isEmpty ? AppColors.mutedWarm : strengthColor,
+                          ),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 8),
+                    for (final rule in checks)
+                      Padding(
+                        padding: const EdgeInsets.only(bottom: 3),
+                        child: Row(
+                          children: [
+                            Icon(
+                              rule.passed
+                                  ? Icons.check_circle_rounded
+                                  : Icons.radio_button_unchecked_rounded,
+                              size: 14,
+                              color: rule.passed ? AppColors.success : AppColors.muted,
+                            ),
+                            const SizedBox(width: 6),
+                            Expanded(
+                              child: Text(
+                                rule.label,
+                                style: Theme.of(ctx).textTheme.labelSmall?.copyWith(
+                                  color: rule.passed
+                                      ? AppColors.inkWarm
+                                      : AppColors.mutedWarm,
+                                ),
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    const SizedBox(height: 10),
+
+                    // Confirm new password
+                    TextFormField(
+                      controller: confirmPwController,
+                      obscureText: obscureConfirm,
+                      textInputAction: TextInputAction.done,
+                      autofillHints: const [AutofillHints.newPassword],
+                      decoration: InputDecoration(
+                        labelText: 'Confirm New Password',
+                        prefixIcon: const Icon(Icons.lock_outlined),
+                        border: const OutlineInputBorder(),
+                        suffixIcon: IconButton(
+                          tooltip: obscureConfirm ? 'Show password' : 'Hide password',
+                          icon: Icon(obscureConfirm
+                              ? Icons.visibility_outlined
+                              : Icons.visibility_off_outlined),
+                          onPressed: () =>
+                              setModal(() => obscureConfirm = !obscureConfirm),
+                        ),
+                      ),
+                      validator: (v) => AppValidators.confirmPassword(
+                        v,
+                        newPwController.text,
+                      ),
+                    ),
+                  ],
+                ),
               ),
-              onPressed: isLoading
-                  ? null
-                  : () async {
-                      final current = currentPwController.text.trim();
-                      final newPw   = newPwController.text.trim();
-                      final confirm = confirmPwController.text.trim();
-                      // Capture messengers before async gap
-                      final messenger = ScaffoldMessenger.of(context);
-
-                      if (current.isEmpty || newPw.isEmpty || confirm.isEmpty) {
-                        messenger.showSnackBar(
-                          const SnackBar(
-                            content: Text('Please fill in all fields'),
-                            backgroundColor: Colors.redAccent,
-                          ),
-                        );
-                        return;
-                      }
-                      if (newPw.length < 6) {
-                        messenger.showSnackBar(
-                          const SnackBar(
-                            content: Text('New password must be at least 6 characters'),
-                            backgroundColor: Colors.redAccent,
-                          ),
-                        );
-                        return;
-                      }
-                      if (newPw != confirm) {
-                        messenger.showSnackBar(
-                          const SnackBar(
-                            content: Text('New passwords do not match'),
-                            backgroundColor: Colors.redAccent,
-                          ),
-                        );
-                        return;
-                      }
-
-                      setModal(() => isLoading = true);
-
-                      try {
-                        // Re-authenticate to verify current password
-                        final userEmail = Supabase.instance.client.auth.currentUser?.email ?? '';
-                        await Supabase.instance.client.auth.signInWithPassword(
-                          email: userEmail,
-                          password: current,
-                        );
-
-                        // Update to new password
-                        await Supabase.instance.client.auth.updateUser(
-                          UserAttributes(password: newPw),
-                        );
-
-                        if (!ctx.mounted) return;
-                        Navigator.pop(ctx);
-                        messenger.showSnackBar(
-                          const SnackBar(
-                            content: Text('✅ Password changed successfully!'),
-                            backgroundColor: AppColors.success,
-                          ),
-                        );
-                      } catch (e) {
-                        setModal(() => isLoading = false);
-                        String msg = e.toString();
-                        if (msg.contains('Invalid login credentials') ||
-                            msg.contains('invalid_credentials')) {
-                          msg = 'Current password is incorrect. Please try again.';
-                        }
-                        messenger.showSnackBar(
-                          SnackBar(
-                            content: Text('Error: $msg'),
-                            backgroundColor: Colors.redAccent,
-                          ),
-                        );
-                      }
-                    },
-              child: isLoading
-                  ? const SizedBox(
-                      width: 16,
-                      height: 16,
-                      child: CircularProgressIndicator(
-                          strokeWidth: 2, color: Colors.white),
-                    )
-                  : const Text('Change Password'),
             ),
-          ],
-        ),
+            actions: [
+              TextButton(
+                onPressed: isLoading ? null : () => Navigator.pop(ctx),
+                child: const Text('Cancel', style: TextStyle(color: AppColors.muted)),
+              ),
+              FilledButton(
+                style: FilledButton.styleFrom(
+                  backgroundColor: AppColors.burgundy,
+                  foregroundColor: Colors.white,
+                ),
+                onPressed: isLoading
+                    ? null
+                    : () async {
+                        if (!(formKey.currentState?.validate() ?? false)) {
+                          return;
+                        }
+                        final current = currentPwController.text.trim();
+                        final newPw   = newPwController.text.trim();
+
+                        setModal(() => isLoading = true);
+
+                        try {
+                          // Re-authenticate to verify current password
+                          await Supabase.instance.client.auth.signInWithPassword(
+                            email: userEmail,
+                            password: current,
+                          );
+
+                          // Update to new password
+                          await Supabase.instance.client.auth.updateUser(
+                            UserAttributes(password: newPw),
+                          );
+
+                          if (!ctx.mounted) return;
+                          Navigator.pop(ctx);
+                          if (!mounted) return;
+                          AppSnackbar.showSuccess(
+                            context,
+                            'Password changed successfully.',
+                          );
+                        } catch (e) {
+                          setModal(() => isLoading = false);
+                          String msg = e.toString();
+                          if (msg.contains('Invalid login credentials') ||
+                              msg.contains('invalid_credentials')) {
+                            msg = 'Current password is incorrect. Please try again.';
+                          }
+                          if (mounted) {
+                            AppSnackbar.showError(context, 'Error: $msg');
+                          }
+                        }
+                      },
+                child: isLoading
+                    ? const SizedBox(
+                        width: 16,
+                        height: 16,
+                        child: CircularProgressIndicator(
+                            strokeWidth: 2, color: Colors.white),
+                      )
+                    : const Text('Change password'),
+              ),
+            ],
+          );
+        },
       ),
     );
   }
 
   // ── Build ────────────────────────────────────────────────
   @override
-  Widget build(BuildContext context) => Scaffold(
-    backgroundColor: AppColors.paper,
+  Widget build(BuildContext context) {
+    final isWide = MediaQuery.sizeOf(context).width >= 900;
+    return Scaffold(
+    backgroundColor: AppColors.background,
     appBar: AppBar(
-      backgroundColor: Colors.white,
-      elevation: 0.5,
-      leading: Builder(
-        builder: (ctx) => IconButton(
-          icon: const Icon(Icons.menu, color: AppColors.ink),
-          onPressed: () => Scaffold.of(ctx).openDrawer(),
-        ),
-      ),
-      title: const Text(
+      automaticallyImplyLeading: !isWide,
+      leading: isWide
+          ? null
+          : Builder(
+              builder: (ctx) => IconButton(
+                icon: const Icon(Icons.menu, color: AppColors.inkWarm),
+                tooltip: 'Open menu',
+                onPressed: () => Scaffold.of(ctx).openDrawer(),
+              ),
+            ),
+      title: Text(
         'Settings',
-        style: TextStyle(
-          color: AppColors.ink,
-          fontWeight: FontWeight.w800,
-          fontSize: 18,
-        ),
+        style: Theme.of(context).textTheme.titleLarge,
       ),
     ),
-    drawer: const TmdsDrawer(currentRoute: 'Settings'),
-    body: ListView(
-      padding: const EdgeInsets.all(20),
+    drawer: isWide ? null : const TmdsDrawer(currentRoute: 'Settings'),
+    body: PageContainer(
+      maxWidth: 600,
+      child: ListView(
+        padding: const EdgeInsets.all(20),
       children: [
-        const Text(
-          'Preferences',
-          style: TextStyle(
-            fontSize: 22,
-            fontWeight: FontWeight.w800,
-            color: AppColors.ink,
-          ),
+        Text(
+          'Make it yours.',
+          style: Theme.of(context).textTheme.displayMedium,
         ),
         const SizedBox(height: 14),
 
         // ── Data & Records ────────────────────────────────
         _sectionLabel('Data & Records'),
         const SizedBox(height: 8),
-        Card(
-          elevation: 0,
-          shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(12),
-            side: const BorderSide(color: AppColors.border),
-          ),
+        AppCard(
+          padding: EdgeInsets.zero,
           child: Column(
             children: [
               ListTile(
@@ -370,21 +397,21 @@ class _SettingsScreenState extends State<SettingsScreen> {
                 ),
                 title: const Text('View Archives'),
                 subtitle: const Text('Access completed and auto-archived records'),
-                trailing: const Icon(Icons.chevron_right, color: AppColors.muted),
+                trailing: const Icon(Icons.chevron_right, color: AppColors.mutedWarm),
               ),
-              const Divider(height: 1, indent: 16, endIndent: 16),
+              const Divider(height: 1, indent: 16, endIndent: 16, color: AppColors.border),
               ListTile(
                 onTap: _confirmDeleteAllArchives,
                 leading: const Icon(
                   Icons.delete_forever,
-                  color: Colors.redAccent,
+                  color: AppColors.danger,
                 ),
                 title: const Text(
                   'Delete Archives',
-                  style: TextStyle(color: Colors.redAccent, fontWeight: FontWeight.w600),
+                  style: TextStyle(color: AppColors.danger, fontWeight: FontWeight.w600),
                 ),
                 subtitle: const Text('Permanently remove all archived records'),
-                trailing: const Icon(Icons.chevron_right, color: Colors.redAccent),
+                trailing: const Icon(Icons.chevron_right, color: AppColors.danger),
               ),
             ],
           ),
@@ -394,12 +421,8 @@ class _SettingsScreenState extends State<SettingsScreen> {
         // ── Account ───────────────────────────────────────
         _sectionLabel('Account'),
         const SizedBox(height: 8),
-        Card(
-          elevation: 0,
-          shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(12),
-            side: const BorderSide(color: AppColors.border),
-          ),
+        AppCard(
+          padding: EdgeInsets.zero,
           child: Column(
             children: [
               ListTile(
@@ -413,21 +436,21 @@ class _SettingsScreenState extends State<SettingsScreen> {
                   style: TextStyle(fontWeight: FontWeight.w600),
                 ),
                 subtitle: const Text('Update your admin account password'),
-                trailing: const Icon(Icons.chevron_right, color: AppColors.muted),
+                trailing: const Icon(Icons.chevron_right, color: AppColors.mutedWarm),
               ),
-              const Divider(height: 1, indent: 16, endIndent: 16),
+              const Divider(height: 1, indent: 16, endIndent: 16, color: AppColors.border),
               ListTile(
                 onTap: _confirmLogout,
-                leading: const Icon(Icons.logout, color: Colors.redAccent),
+                leading: const Icon(Icons.logout, color: AppColors.danger),
                 title: const Text(
                   'Log out',
                   style: TextStyle(
-                    color: Colors.redAccent,
+                    color: AppColors.danger,
                     fontWeight: FontWeight.w700,
                   ),
                 ),
                 subtitle: const Text('Sign out of your TMDS session'),
-                trailing: const Icon(Icons.chevron_right, color: Colors.redAccent),
+                trailing: const Icon(Icons.chevron_right, color: AppColors.danger),
               ),
             ],
           ),
@@ -437,31 +460,62 @@ class _SettingsScreenState extends State<SettingsScreen> {
         // ── About ─────────────────────────────────────────
         _sectionLabel('About'),
         const SizedBox(height: 8),
-        Card(
-          elevation: 0,
-          shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(12),
-            side: const BorderSide(color: AppColors.border),
-          ),
-          child: const ListTile(
-            leading: Icon(Icons.info_outline, color: AppColors.burgundy),
-            title: Text('About TMDS'),
-            subtitle: Text(
-              'Tony Marapao Car Detailing Management System\nVersion 1.0.0',
-            ),
+        AppCard(
+          padding: EdgeInsets.zero,
+          child: Column(
+            children: [
+              ListTile(
+                onTap: () {
+                  Navigator.push(
+                    context,
+                    MaterialPageRoute(
+                      builder: (_) => const HelpScreen(),
+                    ),
+                  );
+                },
+                leading: const Icon(
+                  Icons.help_outline_rounded,
+                  color: AppColors.burgundy,
+                ),
+                title: const Text(
+                  'Help & User Guide',
+                  style: TextStyle(fontWeight: FontWeight.w600),
+                ),
+                subtitle: const Text('Getting started, user guide, and FAQ'),
+                trailing: const Icon(
+                  Icons.chevron_right,
+                  color: AppColors.mutedWarm,
+                ),
+              ),
+              const Divider(
+                height: 1,
+                indent: 16,
+                endIndent: 16,
+                color: AppColors.border,
+              ),
+              const ListTile(
+                leading: Icon(Icons.info_outline, color: AppColors.burgundy),
+                title: Text('About TMDS'),
+                subtitle: Text(
+                  'Tony Marapao Car Detailing Management System\nVersion 1.0.0',
+                ),
+              ),
+            ],
           ),
         ),
       ],
     ),
+    ),
   );
+  }
 
-  Widget _sectionLabel(String label) => Text(
-    label.toUpperCase(),
-    style: const TextStyle(
-      fontSize: 11,
-      fontWeight: FontWeight.w700,
-      color: AppColors.muted,
-      letterSpacing: 1.1,
+  Widget _sectionLabel(String label) => Builder(
+    builder: (context) => Text(
+      label.toUpperCase(),
+      style: Theme.of(context).textTheme.labelSmall?.copyWith(
+        fontWeight: FontWeight.w700,
+        letterSpacing: 1.1,
+      ),
     ),
   );
 }
