@@ -48,39 +48,38 @@ abstract final class HelpContent {
     'Open Add Service from the side menu to review or add your standard detailing services and prices.',
     'Tap the center + button to create a new booking with customer, vehicle, service, and worker details.',
     'Open the Payments tab to record Cash, GCash, Maya, or Bank Transfer payments and view receipts.',
-    'Open Reports from the side menu to review collected payments and completed services by date range.',
+    'Open Reports from the More tab (or side menu on wide screens) to review collected payments and completed services by date range.',
   ];
 
   static const List<HelpGuideSection> userGuideSections = [
     HelpGuideSection(
-      title: 'Dashboard',
-      purpose: 'See total revenue collected, active job counts, and recent bookings at a glance.',
+      title: 'Home (Dashboard)',
+      purpose: 'See pending jobs, working jobs, balance due, revenue collected, and bookings that need attention.',
       steps: [
-        'Check the top card for total collected revenue and counts of Completed and In Progress bookings.',
-        'Tap any summary card (Customers, In-Progress, Pending, Staff) to jump straight to that list.',
-        'Tap a booking under Recent bookings to open its Booking details screen.',
+        'Tap New booking at the top to create a new customer booking.',
+        'Check the three number cards (Pending, Working, Balance due) and tap any card to jump straight to that list.',
+        'Review Needs attention for unpaid or pending bookings, or tap See all to open Bookings.',
       ],
     ),
     HelpGuideSection(
-      title: 'Customers & Services',
+      title: 'Bookings',
       purpose: 'Create, search, filter, edit, and manage active customer vehicle bookings.',
       steps: [
-        'Tap the center + button (or New Booking on wide screens) to start a 2-step booking.',
-        'On Step 1, enter Customer full name, Phone number, vehicle details, and tap Next Step (or Save when editing an existing booking).',
+        'Tap the center New (+) button (or New booking on wide screens) to start a 2-step booking.',
+        'On Step 1, enter Customer full name, Phone number, vehicle details, and tap Next step (or Save when editing an existing booking).',
         'On Step 2, tap Add service, then tap Add Service in the sheet to pick a service, set its price, assign a worker, and enter any down payment.',
-        'Tap Save booking to store the booking, or tap any existing booking card to view or edit it.',
+        'Tap Save booking to store the booking, or tap a booking card\'s More button to View details, Edit booking, or Delete.',
       ],
       tip:
-          'Paying at least 50% of the total automatically moves a Pending booking to In Progress.',
+          'Paying at least 50% of the total automatically moves a Pending booking to Working.',
     ),
     HelpGuideSection(
       title: 'Payments',
       purpose: 'Track balances, record full or partial payments, view e-receipts, and archive paid bookings.',
       steps: [
         'Filter bookings using All, Paid, Partial, or Unpaid.',
-        'Tap Record Payment on a booking with a remaining balance, choose Half or Full balance (or type an amount), select Cash, GCash, Maya, or Bank Transfer, and tap Confirm payment.',
-        'Tap Receipt to view the electronic payment receipt and transaction history.',
-        'Tap Archive on a fully paid booking to mark it Released and move it to Archives.',
+        'Tap Record payment on a booking with a remaining balance, choose Half or Full balance (or type an amount), select Cash, GCash, Maya, or Bank Transfer, and tap Confirm payment.',
+        'Tap More on a payment card to View receipt or Archive booking.',
       ],
       tip: 'You cannot record a payment higher than the remaining balance.',
     ),
@@ -88,7 +87,7 @@ abstract final class HelpContent {
       title: 'Service catalog',
       purpose: 'Maintain your master list of services, categories, and default prices.',
       steps: [
-        'Open Add Service from the side menu to view your catalog.',
+        'Open Service catalog (Add Service) from the More tab to view your catalog.',
         'Tap Add Service to create a new service with a name, default price, category, and optional description.',
         'Tap any service card or its menu icon to Edit or Delete it.',
       ],
@@ -139,23 +138,38 @@ abstract final class HelpContent {
     ),
     HelpGuideSection(
       title: 'Profile & Settings',
-      purpose: 'View account info, change your password, delete all archives, or log out.',
+      purpose: 'View account info, adjust text size, change your password, delete all archives, or log out.',
       steps: [
-        'Open Profile to view admin details or tap Edit profile to update the name, email, and phone shown on the screen while it is open.',
-        'Open Settings to Change Password (requires your current password) or Delete Archives.',
-        'Tap Log out in the side menu, Profile, or Settings to sign out.',
+        'Open Profile from the More tab to view admin details or tap Edit profile to update the name, email, and phone shown on the screen while it is open.',
+        'Open Settings from the More tab to choose your Text size (Normal, Large, or Extra large), Change Password (requires your current password), or Delete Archives.',
+        'Tap Log out in the More tab, side menu, Profile, or Settings to sign out.',
       ],
       tip:
           'Profile edits only change the details shown while the Profile screen is open and are not saved.',
     ),
     HelpGuideSection(
-      title: 'Entering information correctly',
-      purpose: 'Format rules for phone numbers, names, passwords, and vehicle plates.',
+      title: 'User Management',
+      purpose: 'Admins can create staff accounts and control which modules each user can view or edit.',
       steps: [
+        'Open User Management from the More tab (or side menu on wide screens).',
+        'Tap Add user, enter email, password, display name, and choose Admin or Staff.',
+        'For Staff users, set each module to None (hidden), View (read only), or Edit (full actions), or tap a quick preset.',
+        'Tap any user row to edit their display name, role, Active status, or module permissions.',
+      ],
+      tip:
+          'Admins always have full access to every module, and you cannot demote or deactivate your own admin account.',
+    ),
+    HelpGuideSection(
+      title: 'Entering information correctly',
+      purpose: 'Required markers, format rules, duplicate checks, and upload limits.',
+      steps: [
+        'Required vs. optional fields: Fields marked with * are required before saving. Fields labeled (Optional) can be left blank.',
         'Phone numbers: Enter a valid Philippine mobile number starting with 09 (11 digits, e.g. 0917 123 4567) or +63 9 (12 digits, e.g. +63 917 123 4567). Employee and profile phone fields are optional—leave them blank if not needed.',
-        'Names: Enter 2 to 60 characters using letters, spaces, periods, hyphens, or apostrophes (at least two letters). Extra spaces are cleaned up automatically.',
-        'Passwords: New passwords must be at least 8 characters and include an uppercase letter, a lowercase letter, a number, and a symbol, and cannot match your email or common weak passwords.',
+        'Names & duplicates: Enter 2 to 60 characters using letters, spaces, periods, hyphens, or apostrophes (at least two letters). Extra spaces are cleaned up automatically. Employee names must be unique, master service names must be unique within the same category, and product names cannot repeat in the same material record.',
+        'Passwords: New passwords must be at least 8 characters, differ from your current password, include an uppercase letter, a lowercase letter, a number, and a symbol, and cannot match your email or common weak passwords.',
         'Plate numbers: Optional. When entered, use a Philippine plate format (spaces/dashes ignored): ABC 123 or ABC 1234, or motorcycle styles 123 ABC or 1234 AB.',
+        'Payments & downpayments: Downpayment is optional (blank counts as ₱0) and cannot exceed the total due. Payments and job commission shares cannot exceed the remaining balance or service price.',
+        'Receipt photos: Optional. Only image files (JPG, JPEG, PNG, WEBP, or HEIC) up to 5 MB are accepted.',
       ],
       tip:
           'Existing records with older formatting still open normally—you will only be asked to update a field if you edit and save it.',
@@ -183,15 +197,15 @@ abstract final class HelpContent {
     ),
     HelpFaqItem(
       topic: 'Bookings',
-      question: 'Why can\'t I move a booking to In Progress?',
+      question: 'Why can\'t I move a booking to Working?',
       answer:
-          'A booking can only move to In Progress after at least 50% of the total service amount has been paid.',
+          'A booking can only move to Working after at least 50% of the total service amount has been paid.',
     ),
     HelpFaqItem(
       topic: 'Bookings',
       question: 'When can I mark a vehicle as Released?',
       answer:
-          'A vehicle can be marked Released only when its remaining balance is ₱0. Once Released, it cannot return to Completed or In Progress.',
+          'A vehicle can be marked Released only when its remaining balance is ₱0. Once Released, it cannot return to Completed or Working.',
     ),
     HelpFaqItem(
       topic: 'Bookings',
@@ -259,6 +273,12 @@ abstract final class HelpContent {
       answer:
           'Reports only count bookings whose created or completed date falls inside your selected date range (while Materials Value is not date-filtered). Tap All Time to view all bookings.',
     ),
+    HelpFaqItem(
+      topic: 'Account & login',
+      question: 'Why can\'t I open a module?',
+      answer:
+          'Staff accounts only see modules granted by an Admin (View or Edit). If a module is hidden or shows View only, ask your admin to update your permissions in User Management.',
+    ),
   ];
 
   static const List<HelpStatusEntry> statusGlossary = [
@@ -267,7 +287,7 @@ abstract final class HelpContent {
       meaning: 'Booking is saved, but less than 50% of the total has been paid.',
     ),
     HelpStatusEntry(
-      status: 'In Progress',
+      status: 'Working',
       meaning: 'At least 50% down payment is paid and work is underway.',
     ),
     HelpStatusEntry(

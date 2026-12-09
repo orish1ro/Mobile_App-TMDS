@@ -1,19 +1,19 @@
-import 'package:tmds_app/core/utils/currency_format.dart';
 import 'package:flutter/material.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 import '../../core/theme/app_colors.dart';
+import '../../models/user_profile.dart';
 import '../../services/app_data.dart';
 import '../../widgets/app_card.dart';
 import '../../widgets/empty_state.dart';
 import '../../widgets/money_text.dart';
 import '../../widgets/page_container.dart';
-import '../../widgets/progress_bar_paid.dart';
 import '../../widgets/skeleton_card.dart';
 import '../../widgets/status_badge.dart';
 import '../../widgets/summary_card.dart';
-import '../service/service_detail_screen.dart';
+import '../customer/add_customer_screen.dart';
 import '../module/module_screen.dart';
+import '../service/service_detail_screen.dart';
 
 class DashboardScreen extends StatelessWidget {
   const DashboardScreen({
@@ -29,43 +29,50 @@ class DashboardScreen extends StatelessWidget {
   Widget build(BuildContext context) {
     final data = AppData.instance;
     final user = Supabase.instance.client.auth.currentUser;
-    final adminName =
-        user?.userMetadata?['full_name']?.toString() ??
-        user?.userMetadata?['name']?.toString() ??
-        user?.email?.split('@').first ??
-        'Admin';
 
     return ListenableBuilder(
       listenable: data,
       builder: (context, _) {
         final theme = Theme.of(context);
+        final adminName = data.currentProfile?.displayName.isNotEmpty == true
+            ? data.currentProfile!.displayName
+            : (user?.userMetadata?['full_name']?.toString() ??
+                  user?.userMetadata?['name']?.toString() ??
+                  user?.email?.split('@').first ??
+                  'Admin');
+
         if (data.isLoading) {
           return PageContainer(
             child: ListView(
               padding: const EdgeInsets.fromLTRB(
-                AppSpacing.xl,
-                AppSpacing.lg,
-                AppSpacing.xl,
-                110,
+                AppSpacing.pagePad,
+                AppSpacing.md,
+                AppSpacing.pagePad,
+                112,
               ),
               children: const [
-                SkeletonCard(height: 136, lines: 3),
-                SizedBox(height: 16),
-                SkeletonCard(height: 100, lines: 2),
-                SizedBox(height: 12),
-                SkeletonCard(height: 100, lines: 2),
+                SkeletonCard(height: 112, lines: 2),
+                SizedBox(height: AppSpacing.md),
+                SkeletonCard(height: 96, lines: 2),
+                SizedBox(height: AppSpacing.md),
+                SkeletonCard(height: 96, lines: 2),
               ],
             ),
           );
         }
+
         final revenue = data.bookings.fold<double>(
           0,
           (sum, b) => sum + b.actualAmountPaid,
         );
+        final balanceDue = data.bookings.fold<double>(
+          0,
+          (sum, b) => sum + b.balance,
+        );
         final pendingCount = data.bookings
             .where((b) => b.serviceStatus == 'Pending')
             .length;
-        final inProgressCount = data.bookings
+        final workingCount = data.bookings
             .where(
               (b) =>
                   b.serviceStatus == 'In-Progress' ||
@@ -73,361 +80,268 @@ class DashboardScreen extends StatelessWidget {
                   b.serviceStatus == 'Working',
             )
             .length;
-        final completedCount = data.bookings
-            .where((b) => b.serviceStatus == 'Completed')
-            .length;
+
+        final needsAttention = (data.bookings
+                .where((b) => b.serviceStatus == 'Pending' || b.balance > 0)
+                .toList()
+              ..sort((a, b) => b.createdAt.compareTo(a.createdAt)))
+            .take(5)
+            .toList();
+
+        final canViewBookings = data.canView(AppModuleKey.bookings);
+        final canViewPayments = data.canView(AppModuleKey.payments);
+        final canViewRevenue =
+            canViewPayments ||
+            data.canView(AppModuleKey.reports) ||
+            data.canView(AppModuleKey.dashboard);
 
         return PageContainer(
           child: ListView(
             padding: const EdgeInsets.fromLTRB(
-              AppSpacing.xl,
-              AppSpacing.lg,
-              AppSpacing.xl,
-              110,
+              AppSpacing.pagePad,
+              AppSpacing.sm,
+              AppSpacing.pagePad,
+              112,
             ),
-          children: [
-            Text(
-              'YOUR SHOP, AT A GLANCE',
-              style: theme.textTheme.labelSmall?.copyWith(
-                color: AppColors.mutedWarm,
-                letterSpacing: 1.0,
+            children: [
+              Text(
+                () {
+                  final hour = DateTime.now().hour;
+                  if (hour < 12) return 'Good morning, $adminName.';
+                  if (hour < 18) return 'Good afternoon, $adminName.';
+                  return 'Good evening, $adminName.';
+                }(),
+                style: theme.textTheme.displayMedium,
               ),
-            ),
-            const SizedBox(height: 4),
-            Text(
-              () {
-                final hour = DateTime.now().hour;
-                if (hour < 12) return 'Good morning, $adminName.';
-                if (hour < 18) return 'Good afternoon, $adminName.';
-                return 'Good evening, $adminName.';
-              }(),
-              style: theme.textTheme.displayMedium,
-            ),
-            const SizedBox(height: 16),
+              const SizedBox(height: AppSpacing.md),
 
-            // Revenue Highlight Card
-            Container(
-              padding: const EdgeInsets.all(20),
-              decoration: BoxDecoration(
-                gradient: const LinearGradient(
-                  colors: [AppColors.burgundy, AppColors.burgundyDark],
-                  begin: Alignment.topLeft,
-                  end: Alignment.bottomRight,
+              // Primary Action: New booking (52 dp)
+              if (data.canEdit(AppModuleKey.bookings)) ...[
+                FilledButton.icon(
+                  onPressed: () {
+                    Navigator.push(
+                      context,
+                      MaterialPageRoute(
+                        builder: (_) => const AddCustomerScreen(),
+                      ),
+                    );
+                  },
+                  style: FilledButton.styleFrom(
+                    minimumSize: const Size.fromHeight(52),
+                  ),
+                  icon: const Icon(Icons.add_rounded, size: 22),
+                  label: const Text('New booking'),
                 ),
-                borderRadius: BorderRadius.circular(AppRadius.r24),
-                boxShadow: AppShadows.softCard,
-              ),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    'Total Revenue Collected',
-                    style: theme.textTheme.labelMedium?.copyWith(
-                      color: Colors.white70,
-                    ),
-                  ),
-                  const SizedBox(height: 6),
-                  MoneyText(
-                    revenue,
-                    style: theme.textTheme.displayLarge?.copyWith(
-                      color: Colors.white,
-                    ),
-                  ),
-                  const SizedBox(height: 14),
-                  Wrap(
-                    spacing: 8,
-                    runSpacing: 8,
+                const SizedBox(height: AppSpacing.md),
+              ],
+
+              // Pending & Working side by side
+              if (canViewBookings) ...[
+                IntrinsicHeight(
+                  child: Row(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: [
-                      Container(
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 10,
-                          vertical: 5,
-                        ),
-                        decoration: BoxDecoration(
-                          color: Colors.white.withValues(alpha: 0.18),
-                          borderRadius: BorderRadius.circular(AppRadius.pill),
-                        ),
-                        child: Text(
-                          '$completedCount Completed',
-                          style: theme.textTheme.labelSmall?.copyWith(
-                            color: Colors.white,
+                      Expanded(
+                        child: SummaryCard(
+                          label: 'Pending',
+                          value: '$pendingCount',
+                          icon: Icons.schedule_outlined,
+                          onTap: () => Navigator.push(
+                            context,
+                            MaterialPageRoute(
+                              builder: (_) => const ModuleScreen(
+                                module: AppModule.customers,
+                                initialFilter: 'Pending',
+                              ),
+                            ),
                           ),
                         ),
                       ),
-                      Container(
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 10,
-                          vertical: 5,
-                        ),
-                        decoration: BoxDecoration(
-                          color: Colors.white.withValues(alpha: 0.18),
-                          borderRadius: BorderRadius.circular(AppRadius.pill),
-                        ),
-                        child: Text(
-                          '$inProgressCount In Progress',
-                          style: theme.textTheme.labelSmall?.copyWith(
-                            color: Colors.white,
+                      const SizedBox(width: AppSpacing.md),
+                      Expanded(
+                        child: SummaryCard(
+                          label: 'Working',
+                          value: '$workingCount',
+                          icon: Icons.autorenew_rounded,
+                          onTap: () => Navigator.push(
+                            context,
+                            MaterialPageRoute(
+                              builder: (_) => const ModuleScreen(
+                                module: AppModule.customers,
+                                initialFilter: 'In Progress',
+                              ),
+                            ),
                           ),
                         ),
                       ),
                     ],
                   ),
-                ],
-              ),
-            ),
-            const SizedBox(height: 16),
-
-            // Quick Actions
-            Row(
-              children: [
-                Expanded(
-                  child: FilledButton.icon(
-                    onPressed: onNavigateToCustomers,
-                    icon: const Icon(Icons.people_outline, size: 18),
-                    label: const Text('Customers & Services'),
-                  ),
                 ),
-                const SizedBox(width: 12),
-                Expanded(
-                  child: OutlinedButton.icon(
-                    onPressed: onNavigateToPayments,
-                    icon: const Icon(Icons.receipt_long, size: 18),
-                    label: const Text('Payments'),
-                  ),
-                ),
+                const SizedBox(height: AppSpacing.md),
               ],
-            ),
-            const SizedBox(height: 18),
 
-            // Metric Summary Grid
-            LayoutBuilder(
-              builder: (context, constraints) {
-                final cards = [
-                  SummaryCard(
-                    label: 'Customers',
-                    value: '${data.bookings.length}',
-                    icon: Icons.people_outline,
-                    onTap: onNavigateToCustomers,
-                  ),
-                  SummaryCard(
-                    label: 'In-Progress',
-                    value: '$inProgressCount',
-                    icon: Icons.autorenew,
-                    onTap: () => Navigator.push(
-                      context,
-                      MaterialPageRoute(
-                        builder: (_) => const ModuleScreen(
-                          module: AppModule.customers,
-                          initialFilter: 'In-Progress',
+              // Balance due & Revenue collected in ONE 2-column card
+              if (canViewPayments || canViewRevenue) ...[
+                AppCard(
+                  color: AppColors.cream,
+                  child: Row(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      if (canViewPayments)
+                        Expanded(
+                          child: InkWell(
+                            onTap: onNavigateToPayments,
+                            borderRadius: BorderRadius.circular(AppRadius.r12),
+                            child: Padding(
+                              padding: const EdgeInsets.symmetric(
+                                vertical: AppSpacing.xs,
+                              ),
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Text(
+                                    'Balance due',
+                                    style: theme.textTheme.labelMedium,
+                                  ),
+                                  const SizedBox(height: 2),
+                                  FittedBox(
+                                    fit: BoxFit.scaleDown,
+                                    alignment: Alignment.centerLeft,
+                                    child: MoneyText(
+                                      balanceDue,
+                                      style: theme.textTheme.titleLarge
+                                          ?.copyWith(color: AppColors.inkWarm),
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                          ),
                         ),
-                      ),
-                    ),
-                  ),
-                  SummaryCard(
-                    label: 'Pending',
-                    value: '$pendingCount',
-                    icon: Icons.schedule_outlined,
-                    onTap: () => Navigator.push(
-                      context,
-                      MaterialPageRoute(
-                        builder: (_) => const ModuleScreen(
-                          module: AppModule.customers,
-                          initialFilter: 'Pending',
+                      if (canViewPayments && canViewRevenue)
+                        const SizedBox(width: AppSpacing.md),
+                      if (canViewRevenue)
+                        Expanded(
+                          child: Padding(
+                            padding: const EdgeInsets.symmetric(
+                              vertical: AppSpacing.xs,
+                            ),
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text(
+                                  'Revenue collected',
+                                  style: theme.textTheme.labelMedium,
+                                ),
+                                const SizedBox(height: 2),
+                                FittedBox(
+                                  fit: BoxFit.scaleDown,
+                                  alignment: Alignment.centerLeft,
+                                  child: MoneyText(
+                                    revenue,
+                                    style: theme.textTheme.titleLarge?.copyWith(
+                                      color: AppColors.burgundy,
+                                    ),
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
                         ),
-                      ),
-                    ),
+                    ],
                   ),
-                  SummaryCard(
-                    label: 'Staff',
-                    value: '${data.employees.length}',
-                    icon: Icons.badge_outlined,
-                    onTap: () => Navigator.push(
-                      context,
-                      MaterialPageRoute(
-                        builder: (_) => const ModuleScreen(
-                          module: AppModule.employees,
-                        ),
-                      ),
-                    ),
-                  ),
-                ];
+                ),
+                const SizedBox(height: AppSpacing.lg),
+              ],
 
-                if (constraints.maxWidth >= 600) {
-                  return IntrinsicHeight(
-                    child: Row(
-                      crossAxisAlignment: CrossAxisAlignment.stretch,
-                      children: [
-                        for (int i = 0; i < cards.length; i++) ...[
-                          if (i > 0) const SizedBox(width: 12),
-                          Expanded(child: cards[i]),
-                        ],
-                      ],
-                    ),
-                  );
-                }
-
-                return Column(
+              // Needs attention list
+              if (canViewBookings || canViewPayments) ...[
+                Row(
+                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
                   children: [
-                    IntrinsicHeight(
-                      child: Row(
-                        crossAxisAlignment: CrossAxisAlignment.stretch,
-                        children: [
-                          Expanded(child: cards[0]),
-                          const SizedBox(width: 12),
-                          Expanded(child: cards[1]),
-                        ],
+                    Expanded(
+                      child: Text(
+                        'Needs attention',
+                        style: theme.textTheme.titleMedium,
                       ),
                     ),
-                    const SizedBox(height: 12),
-                    IntrinsicHeight(
-                      child: Row(
-                        crossAxisAlignment: CrossAxisAlignment.stretch,
-                        children: [
-                          Expanded(child: cards[2]),
-                          const SizedBox(width: 12),
-                          Expanded(child: cards[3]),
-                        ],
+                    if (canViewBookings && onNavigateToCustomers != null)
+                      TextButton(
+                        onPressed: onNavigateToCustomers,
+                        child: const Text('See all'),
                       ),
-                    ),
                   ],
-                );
-              },
-            ),
-            const SizedBox(height: 22),
+                ),
+                const SizedBox(height: AppSpacing.xs),
 
-            // Materials strip (matches 03 · Dashboard.png)
-            AppCard(
-              color: AppColors.cream,
-              borderColor: Colors.transparent,
-              child: Row(
-                children: [
-                  const Icon(
-                    Icons.inventory_2_outlined,
-                    color: AppColors.burgundy,
-                    size: 22,
-                  ),
-                  const SizedBox(width: AppSpacing.md),
-                  Expanded(
-                    child: Text(
-                      'Materials in stock',
-                      style: theme.textTheme.titleSmall,
+                if (needsAttention.isEmpty)
+                  const AppCard(
+                    child: EmptyState(
+                      icon: Icons.check_circle_outline_rounded,
+                      title: 'Nothing needs attention',
+                      hint: 'All active bookings are paid and underway.',
                     ),
-                  ),
-                  Text(
-                    '${data.materials.fold<int>(0, (sum, m) => sum + m.quantity)} items',
-                    style: theme.textTheme.titleSmall?.copyWith(
-                      color: AppColors.burgundy,
+                  )
+                else
+                  ...needsAttention.map(
+                    (booking) => AppCard(
+                      margin: const EdgeInsets.only(bottom: AppSpacing.sm),
+                      onTap: canViewBookings
+                          ? () => Navigator.push(
+                              context,
+                              MaterialPageRoute(
+                                builder: (_) =>
+                                    ServiceDetailScreen(booking: booking),
+                              ),
+                            )
+                          : null,
+                      child: Row(
+                        children: [
+                          Expanded(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text(
+                                  booking.customerName,
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: theme.textTheme.titleSmall,
+                                ),
+                                const SizedBox(height: 2),
+                                Text(
+                                  booking.vehicleDisplay,
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: theme.textTheme.bodySmall,
+                                ),
+                              ],
+                            ),
+                          ),
+                          const SizedBox(width: AppSpacing.sm),
+                          Column(
+                            crossAxisAlignment: CrossAxisAlignment.end,
+                            children: [
+                              StatusBadge(booking.serviceStatus),
+                              const SizedBox(height: 4),
+                              MoneyText(
+                                booking.balance,
+                                style: theme.textTheme.titleSmall?.copyWith(
+                                  color: booking.balance > 0
+                                      ? AppColors.burgundy
+                                      : AppColors.successText,
+                                ),
+                              ),
+                            ],
+                          ),
+                        ],
+                      ),
                     ),
-                  ),
-                ],
-              ),
-            ),
-            const SizedBox(height: 20),
-
-            // Recent Bookings Header
-            Row(
-              mainAxisAlignment: MainAxisAlignment.spaceBetween,
-              children: [
-                Text('Recent bookings', style: theme.textTheme.titleMedium),
-                if (data.bookings.isNotEmpty)
-                  TextButton(
-                    onPressed: onNavigateToCustomers,
-                    child: const Text('View all'),
                   ),
               ],
-            ),
-            const SizedBox(height: 8),
-
-            // Clean state if no bookings yet
-            if (data.bookings.isEmpty)
-              const AppCard(
-                child: EmptyState(
-                  icon: Icons.directions_car_outlined,
-                  title: 'No bookings added yet',
-                  hint: 'Tap "Customers & Services" above to enter a new booking.',
-                ),
-              )
-            else
-              ...(data.bookings.toList()..sort((a, b) => b.createdAt.compareTo(a.createdAt)))
-                  .take(4)
-                  .map(
-                    (booking) => AppCard(
-                      margin: const EdgeInsets.only(bottom: 12),
-                      onTap: () => Navigator.push(
-                        context,
-                        MaterialPageRoute(
-                          builder: (_) =>
-                              ServiceDetailScreen(booking: booking),
-                        ),
-                      ),
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Row(
-                            children: [
-                              const CircleAvatar(
-                                backgroundColor: AppColors.softBurgundy,
-                                child: Icon(
-                                  Icons.car_repair,
-                                  color: AppColors.burgundy,
-                                ),
-                              ),
-                              const SizedBox(width: 12),
-                              Expanded(
-                                child: Column(
-                                  crossAxisAlignment: CrossAxisAlignment.start,
-                                  children: [
-                                    Text(
-                                      booking.customerName,
-                                      maxLines: 1,
-                                      overflow: TextOverflow.ellipsis,
-                                      style: theme.textTheme.titleSmall,
-                                    ),
-                                    const SizedBox(height: 2),
-                                    Text(
-                                      '${booking.createdAt.month}/${booking.createdAt.day}/${booking.createdAt.year} ${booking.createdAt.hour}:${booking.createdAt.minute.toString().padLeft(2, '0')} • ${booking.vehicleDisplay}',
-                                      maxLines: 1,
-                                      overflow: TextOverflow.ellipsis,
-                                      style: theme.textTheme.bodySmall,
-                                    ),
-                                  ],
-                                ),
-                              ),
-                              const SizedBox(width: 8),
-                              StatusBadge(booking.serviceStatus),
-                            ],
-                          ),
-                          const SizedBox(height: 12),
-                          ProgressBarPaid(
-                            value: booking.totalAmount > 0
-                                ? booking.actualAmountPaid / booking.totalAmount
-                                : 0,
-                          ),
-                          const SizedBox(height: 8),
-                          Row(
-                            mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                            children: [
-                              Text(
-                                'Paid ₱${booking.actualAmountPaid.toCurrency()}',
-                                style: theme.textTheme.bodySmall,
-                              ),
-                              MoneyText(
-                                booking.totalAmount,
-                                style: theme.textTheme.titleSmall?.copyWith(
-                                  color: AppColors.burgundy,
-                                ),
-                              ),
-                            ],
-                          ),
-                        ],
-                      ),
-                    ),
-                  ),
-          ],
-        ),
-      );
+            ],
+          ),
+        );
       },
     );
   }
 }
-

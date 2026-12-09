@@ -1,5 +1,5 @@
+import 'package:flutter/widgets.dart';
 import 'package:tmds_app/core/utils/currency_format.dart';
-import 'package:flutter/foundation.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 import '../models/customer.dart';
@@ -9,6 +9,7 @@ import '../models/employee_payout.dart';
 import '../models/material.dart';
 import '../models/payment.dart';
 import '../models/service_item.dart';
+import '../models/user_profile.dart';
 
 class MasterService {
   MasterService({
@@ -42,19 +43,126 @@ class MasterService {
   );
 }
 
-class AppData extends ChangeNotifier {
+class AppData extends ChangeNotifier with WidgetsBindingObserver {
   bool isLoading = true;
+  UserProfile? currentProfile;
+  String? lastPermissionError;
 
   AppData._() {
     _initMasterServices();
+    try {
+      WidgetsBinding.instance.addObserver(this);
+    } catch (_) {
+      // Safe when running pure unit tests without WidgetsFlutterBinding.
+    }
   }
   static final instance = AppData._();
 
+  bool get isAdmin => currentProfile?.isAdmin ?? false;
+
+  bool canView(AppModuleKey module) =>
+      currentProfile?.canView(module) ?? false;
+
+  bool canEdit(AppModuleKey module) =>
+      currentProfile?.canEdit(module) ?? false;
+
+  @visibleForTesting
+  void setProfileForTesting(UserProfile? profile) {
+    currentProfile = profile;
+    lastPermissionError = null;
+    isLoading = false;
+    notifyListeners();
+  }
+
+  bool _requireEdit(AppModuleKey module, [String? action]) {
+    if (canEdit(module)) {
+      lastPermissionError = null;
+      return true;
+    }
+    lastPermissionError =
+        'You do not have permission to ${action ?? 'edit ${module.label}'}.';
+    return false;
+  }
+
+  bool _requireAnyEdit(List<AppModuleKey> modules, String action) {
+    if (modules.any(canEdit)) {
+      lastPermissionError = null;
+      return true;
+    }
+    lastPermissionError = 'You do not have permission to $action.';
+    return false;
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed) {
+      refreshCurrentProfile();
+    }
+  }
+
+  Future<void> refreshCurrentProfile({bool notify = true}) async {
+    try {
+      final client = Supabase.instance.client;
+      final user = client.auth.currentUser;
+      if (user == null) {
+        currentProfile = null;
+        if (notify) notifyListeners();
+        return;
+      }
+
+      final profileRow = await client
+          .from('profiles')
+          .select()
+          .eq('id', user.id)
+          .maybeSingle();
+
+      if (profileRow == null) {
+        currentProfile = null;
+        if (notify) notifyListeners();
+        return;
+      }
+
+      final permRows = await client
+          .from('module_permissions')
+          .select()
+          .eq('user_id', user.id);
+
+      currentProfile = UserProfile.fromMap(
+        profileRow,
+        permissionRows: permRows
+            .map((e) => Map<String, dynamic>.from(e as Map))
+            .toList(),
+      );
+      if (notify) notifyListeners();
+    } catch (_) {
+      // Keep existing state or leave null on transient errors.
+    }
+  }
+
   Future<void> initializeFromSupabase() async {
+    final client = Supabase.instance.client;
+    if (client.auth.currentUser == null) {
+      currentProfile = null;
+      isLoading = false;
+      notifyListeners();
+      return;
+    }
+
     isLoading = true;
     notifyListeners();
     try {
-      final client = Supabase.instance.client;
+      await refreshCurrentProfile(notify: false);
+      if (currentProfile == null || !currentProfile!.active) {
+        bookings.clear();
+        customers.clear();
+        materials.clear();
+        payments.clear();
+        employeePayouts.clear();
+        employees.clear();
+        isLoading = false;
+        notifyListeners();
+        return;
+      }
 
       // Load bookings
       try {
@@ -63,8 +171,8 @@ class AppData extends ChangeNotifier {
         for (final map in bRes) {
           bookings.add(CustomerBooking.fromMap(map));
         }
-      } catch (e) {
-        debugPrint('Supabase load bookings error: $e');
+      } catch (_) {
+        bookings.clear();
       }
 
       // Load employees
@@ -74,8 +182,8 @@ class AppData extends ChangeNotifier {
         for (final map in eRes) {
           employees.add(Employee.fromMap(map));
         }
-      } catch (e) {
-        debugPrint('Supabase load employees error: $e');
+      } catch (_) {
+        employees.clear();
       }
 
       // Load materials
@@ -85,8 +193,8 @@ class AppData extends ChangeNotifier {
         for (final map in mRes) {
           materials.add(MaterialItem.fromMap(map));
         }
-      } catch (e) {
-        debugPrint('Supabase load materials error: $e');
+      } catch (_) {
+        materials.clear();
       }
 
       // Load payouts
@@ -96,8 +204,8 @@ class AppData extends ChangeNotifier {
         for (final map in pRes) {
           employeePayouts.add(EmployeePayout.fromMap(map));
         }
-      } catch (e) {
-        debugPrint('Supabase load payouts error: $e');
+      } catch (_) {
+        employeePayouts.clear();
       }
 
       // Load master services if table exists
@@ -109,8 +217,8 @@ class AppData extends ChangeNotifier {
             masterServices.add(MasterService.fromMap(map));
           }
         }
-      } catch (e) {
-        debugPrint('master_services query note: $e');
+      } catch (_) {
+        // Keep seeded defaults or empty when denied.
       }
 
       // Populate customers & payments derived from bookings
@@ -154,6 +262,8 @@ class AppData extends ChangeNotifier {
     payments.clear();
     employeePayouts.clear();
     employees.clear();
+    currentProfile = null;
+    lastPermissionError = null;
     notifyListeners();
   }
 
@@ -227,12 +337,14 @@ class AppData extends ChangeNotifier {
   }
 
   void addMasterService(MasterService service) {
+    if (!_requireEdit(AppModuleKey.services, 'add services')) return;
     masterServices.add(service);
     notifyListeners();
     _safeSupabaseSyncMasterService(service);
   }
 
   void updateMasterService(MasterService service) {
+    if (!_requireEdit(AppModuleKey.services, 'edit services')) return;
     final index = masterServices.indexWhere((item) => item.id == service.id);
     if (index != -1) {
       masterServices[index] = service;
@@ -242,6 +354,7 @@ class AppData extends ChangeNotifier {
   }
 
   void removeMasterService(MasterService service) {
+    if (!_requireEdit(AppModuleKey.services, 'delete services')) return;
     masterServices.removeWhere((item) => item.id == service.id);
     notifyListeners();
     _safeSupabaseDelete('master_services', service.id);
@@ -250,6 +363,7 @@ class AppData extends ChangeNotifier {
   // --- CRUD & Business Logic ---
 
   void addBooking(CustomerBooking booking) {
+    if (!_requireEdit(AppModuleKey.bookings, 'add bookings')) return;
     bookings.insert(0, booking);
 
     // Sync or add customer
@@ -286,6 +400,7 @@ class AppData extends ChangeNotifier {
   }
 
   void updateBooking(CustomerBooking updated) {
+    if (!_requireEdit(AppModuleKey.bookings, 'edit bookings')) return;
     final index = bookings.indexWhere((b) => b.id == updated.id);
     if (index != -1) {
       bookings[index] = updated;
@@ -310,6 +425,9 @@ class AppData extends ChangeNotifier {
     String method = 'Cash',
     String note = '',
   }) {
+    if (!_requireEdit(AppModuleKey.payments, 'record payments')) {
+      return lastPermissionError;
+    }
     final bIndex = bookings.indexWhere((b) => b.id == bookingId);
     if (bIndex == -1) return 'Booking not found';
     if (paymentAmount <= 0) return 'Payment amount must be greater than zero';
@@ -346,6 +464,9 @@ class AppData extends ChangeNotifier {
   }
 
   String? updateBookingServiceStatus(String bookingId, String newStatus) {
+    if (!_requireEdit(AppModuleKey.bookings, 'update booking status')) {
+      return lastPermissionError;
+    }
     final bIndex = bookings.indexWhere((b) => b.id == bookingId);
     if (bIndex == -1) return 'Booking not found';
 
@@ -367,6 +488,12 @@ class AppData extends ChangeNotifier {
   }
 
   void updateBookingPaymentStatus(String bookingId, String newStatus) {
+    if (!_requireAnyEdit(
+      [AppModuleKey.bookings, AppModuleKey.payments],
+      'update payment status',
+    )) {
+      return;
+    }
     final bIndex = bookings.indexWhere((b) => b.id == bookingId);
     if (bIndex != -1) {
       bookings[bIndex].paymentStatus = newStatus;
@@ -380,6 +507,7 @@ class AppData extends ChangeNotifier {
     required String serviceId,
     required bool isPaid,
   }) {
+    if (!_requireEdit(AppModuleKey.employees, 'update job pay status')) return;
     final bIndex = bookings.indexWhere((b) => b.id == bookingId);
     if (bIndex != -1) {
       final sIndex = bookings[bIndex].services.indexWhere(
@@ -399,6 +527,7 @@ class AppData extends ChangeNotifier {
     required double employeeShare,
     required bool isPaid,
   }) {
+    if (!_requireEdit(AppModuleKey.employees, 'update job commission')) return;
     final bIndex = bookings.indexWhere((b) => b.id == bookingId);
     if (bIndex != -1) {
       final sIndex = bookings[bIndex].services.indexWhere(
@@ -414,6 +543,12 @@ class AppData extends ChangeNotifier {
   }
 
   void removeBooking(String bookingId) {
+    if (!_requireAnyEdit(
+      [AppModuleKey.bookings, AppModuleKey.archives],
+      'delete bookings',
+    )) {
+      return;
+    }
     bookings.removeWhere((b) => b.id == bookingId);
     payments.removeWhere((p) => p.bookingId == bookingId);
     customers.removeWhere((c) => c.id == bookingId);
@@ -424,6 +559,12 @@ class AppData extends ChangeNotifier {
 
   // --- Archiving & Retention Methods ---
   bool archiveBooking(String bookingId) {
+    if (!_requireAnyEdit(
+      [AppModuleKey.archives, AppModuleKey.payments, AppModuleKey.bookings],
+      'archive bookings',
+    )) {
+      return false;
+    }
     final bIndex = bookings.indexWhere((b) => b.id == bookingId);
     if (bIndex == -1) return false;
     final booking = bookings[bIndex];
@@ -438,6 +579,12 @@ class AppData extends ChangeNotifier {
   /// Auto-archives a booking when every assigned-employee service commission is paid,
   /// the job is Completed, and the customer payment status is Paid.
   void autoArchiveForEmployeePaid(String bookingId) {
+    if (!_requireAnyEdit(
+      [AppModuleKey.employees, AppModuleKey.archives],
+      'auto-archive bookings',
+    )) {
+      return;
+    }
     final bIndex = bookings.indexWhere((b) => b.id == bookingId);
     if (bIndex == -1) return;
     final booking = bookings[bIndex];
@@ -457,6 +604,9 @@ class AppData extends ChangeNotifier {
   }
 
   void unarchiveBooking(String bookingId) {
+    if (!_requireEdit(AppModuleKey.archives, 'restore archived bookings')) {
+      return;
+    }
     final bIndex = bookings.indexWhere((b) => b.id == bookingId);
     if (bIndex != -1) {
       final b = bookings[bIndex];
@@ -476,6 +626,7 @@ class AppData extends ChangeNotifier {
 
 
   void deleteAllArchives() {
+    if (!_requireEdit(AppModuleKey.archives, 'delete all archives')) return;
     final archived = bookings.where((b) => b.isAutoArchived).toList();
     for (final b in archived) {
       bookings.remove(b);
@@ -486,17 +637,20 @@ class AppData extends ChangeNotifier {
 
   // --- Employees CRUD ---
   void addEmployee(Employee employee) {
+    if (!_requireEdit(AppModuleKey.employees, 'add employees')) return;
     employees.add(employee);
     notifyListeners();
     _safeSupabaseSyncEmployees();
   }
 
   void updateEmployee(Employee employee) {
+    if (!_requireEdit(AppModuleKey.employees, 'edit employees')) return;
     notifyListeners();
     _safeSupabaseSyncEmployees();
   }
 
   void removeEmployee(Employee employee) {
+    if (!_requireEdit(AppModuleKey.employees, 'delete employees')) return;
     employees.remove(employee);
     notifyListeners();
     _safeSupabaseDelete('employees', employee.id);
@@ -504,17 +658,20 @@ class AppData extends ChangeNotifier {
 
   // --- Material Records CRUD ---
   void addMaterial(MaterialItem material) {
+    if (!_requireEdit(AppModuleKey.materials, 'add materials')) return;
     materials.insert(0, material);
     notifyListeners();
     _safeSupabaseSyncMaterial(material);
   }
 
   void updateMaterial(MaterialItem material) {
+    if (!_requireEdit(AppModuleKey.materials, 'edit materials')) return;
     notifyListeners();
     _safeSupabaseSyncMaterial(material);
   }
 
   void removeMaterial(MaterialItem material) {
+    if (!_requireEdit(AppModuleKey.materials, 'delete materials')) return;
     materials.remove(material);
     notifyListeners();
     _safeSupabaseDelete('materials', material.id);
@@ -618,6 +775,7 @@ class AppData extends ChangeNotifier {
     String notes = '',
     String? relatedJobName,
   }) {
+    if (!_requireEdit(AppModuleKey.employees, 'record cash advances')) return;
     final index = employees.indexWhere(
       (e) => e.name.toLowerCase() == employeeName.toLowerCase(),
     );
@@ -658,6 +816,7 @@ class AppData extends ChangeNotifier {
     required List<({String bookingId, String serviceId, String serviceName})>
     paidItems,
   }) {
+    if (!_requireEdit(AppModuleKey.employees, 'record payouts')) return;
     for (final item in paidItems) {
       final bIndex = bookings.indexWhere((b) => b.id == item.bookingId);
       if (bIndex != -1) {
@@ -715,6 +874,7 @@ class AppData extends ChangeNotifier {
     required String newReferenceNumber,
     required String newNotes,
   }) {
+    if (!_requireEdit(AppModuleKey.employees, 'update payouts')) return;
     final index = employeePayouts.indexWhere((p) => p.id == payoutId);
     if (index != -1) {
       final old = employeePayouts[index];
@@ -742,6 +902,7 @@ class AppData extends ChangeNotifier {
   }
 
   void deleteEmployeePayout(String payoutId) {
+    if (!_requireEdit(AppModuleKey.employees, 'delete payouts')) return;
     final index = employeePayouts.indexWhere((p) => p.id == payoutId);
     if (index != -1) {
       final old = employeePayouts[index];
@@ -765,6 +926,7 @@ class AppData extends ChangeNotifier {
 
   /// Archive a cash advance payout (marks isArchived = true so it moves to Archives tab)
   void archiveEmployeePayout(String payoutId) {
+    if (!_requireEdit(AppModuleKey.employees, 'archive payouts')) return;
     final index = employeePayouts.indexWhere((p) => p.id == payoutId);
     if (index != -1) {
       employeePayouts[index].isArchived = true;
@@ -885,6 +1047,156 @@ class AppData extends ChangeNotifier {
       await client.from('master_services').upsert(service.toMap());
     } catch (e) {
       debugPrint('Supabase sync master service note: $e');
+    }
+  }
+
+  // --- Admin User Management Methods ---
+  Future<List<UserProfile>> listProfiles() async {
+    if (!isAdmin) {
+      lastPermissionError = 'Only active admins can list user profiles.';
+      return const [];
+    }
+    final client = Supabase.instance.client;
+    final profileRows = await client
+        .from('profiles')
+        .select()
+        .order('created_at', ascending: true);
+    final permRows = await client.from('module_permissions').select();
+
+    final permsByUser = <String, List<Map<String, dynamic>>>{};
+    for (final row in permRows) {
+      final map = Map<String, dynamic>.from(row as Map);
+      final uid = map['user_id']?.toString() ?? '';
+      permsByUser.putIfAbsent(uid, () => []).add(map);
+    }
+
+    return profileRows.map((row) {
+      final map = Map<String, dynamic>.from(row as Map);
+      final uid = map['id']?.toString() ?? '';
+      return UserProfile.fromMap(map, permissionRows: permsByUser[uid] ?? []);
+    }).toList();
+  }
+
+  Future<String?> updateProfile({
+    required String userId,
+    required String displayName,
+    required UserRole role,
+    required bool active,
+  }) async {
+    if (!isAdmin) return 'Only active admins can update user profiles.';
+    if (userId == currentProfile?.id && (role != UserRole.admin || !active)) {
+      return 'You cannot demote or deactivate your own admin account.';
+    }
+    try {
+      await Supabase.instance.client
+          .from('profiles')
+          .update({
+            'display_name': displayName.trim(),
+            'role': role.key,
+            'active': active,
+          })
+          .eq('id', userId);
+      if (userId == currentProfile?.id) {
+        await refreshCurrentProfile(notify: false);
+      }
+      notifyListeners();
+      return null;
+    } on PostgrestException catch (e) {
+      return e.message;
+    } catch (e) {
+      return e.toString();
+    }
+  }
+
+  Future<String?> setPermissions(
+    String userId,
+    Map<AppModuleKey, AccessLevel> permissions,
+  ) async {
+    if (!isAdmin) return 'Only active admins can update permissions.';
+    try {
+      final rows = AppModuleKey.values
+          .map(
+            (mod) => {
+              'user_id': userId,
+              'module': mod.key,
+              'level': (permissions[mod] ?? AccessLevel.none).key,
+            },
+          )
+          .toList();
+      await Supabase.instance.client.from('module_permissions').upsert(rows);
+      if (userId == currentProfile?.id) {
+        await refreshCurrentProfile(notify: false);
+      }
+      notifyListeners();
+      return null;
+    } on PostgrestException catch (e) {
+      return e.message;
+    } catch (e) {
+      return e.toString();
+    }
+  }
+
+  Future<({UserProfile? user, String? error})> createUser({
+    required String email,
+    required String password,
+    required String displayName,
+    required UserRole role,
+    required Map<AppModuleKey, AccessLevel> permissions,
+  }) async {
+    if (!isAdmin) {
+      return (user: null, error: 'Only active admins can create users.');
+    }
+    try {
+      final permMap = <String, String>{
+        for (final mod in AppModuleKey.values)
+          mod.key: (role == UserRole.admin
+                  ? AccessLevel.edit
+                  : (permissions[mod] ?? AccessLevel.none))
+              .key,
+      };
+      final res = await Supabase.instance.client.functions.invoke(
+        'create-user',
+        body: {
+          'email': email.trim().toLowerCase(),
+          'password': password,
+          'displayName': displayName.trim(),
+          'role': role.key,
+          'permissions': permMap,
+        },
+      );
+
+      final data = res.data;
+      if (res.status >= 400) {
+        final errMsg = (data is Map && data['error'] != null)
+            ? data['error'].toString()
+            : 'Failed to create user (HTTP ${res.status}).';
+        return (user: null, error: errMsg);
+      }
+
+      if (data is Map && data['user'] is Map) {
+        final uMap = Map<String, dynamic>.from(data['user'] as Map);
+        final created = UserProfile(
+          id: uMap['id']?.toString() ?? '',
+          email: uMap['email']?.toString() ?? email.trim().toLowerCase(),
+          displayName: uMap['displayName']?.toString() ?? displayName.trim(),
+          role: UserRole.fromKey(uMap['role']?.toString()),
+          active: uMap['active'] as bool? ?? true,
+          permissions: role == UserRole.admin
+              ? {for (final m in AppModuleKey.values) m: AccessLevel.edit}
+              : Map.unmodifiable(permissions),
+        );
+        notifyListeners();
+        return (user: created, error: null);
+      }
+      return (user: null, error: 'Unexpected response from create-user.');
+    } on FunctionException catch (e) {
+      final details = e.details;
+      final errMsg = (details is Map && details['error'] != null)
+          ? details['error'].toString()
+          : (e.reasonPhrase ?? 'Failed to create user.');
+      return (user: null, error: errMsg);
+    } catch (e) {
+      return (user: null, error: e.toString());
     }
   }
 

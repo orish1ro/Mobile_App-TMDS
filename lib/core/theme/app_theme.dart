@@ -30,51 +30,51 @@ abstract final class AppTheme {
         color: AppColors.inkWarm,
       ),
       titleLarge: TextStyle(
-        fontSize: 20,
+        fontSize: 21,
         fontWeight: FontWeight.w800,
         letterSpacing: -0.3,
         color: AppColors.inkWarm,
       ),
       titleMedium: TextStyle(
-        fontSize: 16,
+        fontSize: 17,
         fontWeight: FontWeight.w700,
         letterSpacing: -0.2,
         color: AppColors.inkWarm,
       ),
       titleSmall: TextStyle(
-        fontSize: 14,
+        fontSize: 15,
         fontWeight: FontWeight.w700,
         color: AppColors.inkWarm,
       ),
       bodyLarge: TextStyle(
-        fontSize: 15,
+        fontSize: 17,
         fontWeight: FontWeight.w400,
         color: AppColors.inkWarm,
       ),
       bodyMedium: TextStyle(
-        fontSize: 14,
+        fontSize: 16,
         fontWeight: FontWeight.w400,
         color: AppColors.inkWarm,
       ),
       bodySmall: TextStyle(
-        fontSize: 12,
+        fontSize: 14,
         fontWeight: FontWeight.w400,
         color: AppColors.mutedWarm,
       ),
       labelLarge: TextStyle(
-        fontSize: 14,
+        fontSize: 15,
         fontWeight: FontWeight.w700,
         color: AppColors.inkWarm,
       ),
       labelMedium: TextStyle(
-        fontSize: 12,
+        fontSize: 14,
         fontWeight: FontWeight.w600,
         color: AppColors.mutedWarm,
       ),
       labelSmall: TextStyle(
-        fontSize: 11,
+        fontSize: 14,
         fontWeight: FontWeight.w600,
-        letterSpacing: 0.2,
+        letterSpacing: 0.1,
         color: AppColors.mutedWarm,
       ),
     );
@@ -85,7 +85,7 @@ abstract final class AppTheme {
       scaffoldBackgroundColor: AppColors.background,
       textTheme: textTheme,
       appBarTheme: AppBarTheme(
-        backgroundColor: Colors.white,
+        backgroundColor: AppColors.background,
         foregroundColor: AppColors.inkWarm,
         surfaceTintColor: Colors.transparent,
         elevation: 0,
@@ -124,7 +124,7 @@ abstract final class AppTheme {
         style: FilledButton.styleFrom(
           backgroundColor: AppColors.burgundy,
           foregroundColor: Colors.white,
-          minimumSize: const Size.fromHeight(48),
+          minimumSize: const Size.fromHeight(56),
           shape: const StadiumBorder(),
         ),
       ),
@@ -133,7 +133,7 @@ abstract final class AppTheme {
           backgroundColor: AppColors.softBurgundy,
           foregroundColor: AppColors.burgundyDark,
           elevation: 0,
-          minimumSize: const Size(0, 48),
+          minimumSize: const Size(0, 56),
           shape: const StadiumBorder(),
         ),
       ),
@@ -141,16 +141,19 @@ abstract final class AppTheme {
         style: OutlinedButton.styleFrom(
           foregroundColor: AppColors.burgundy,
           side: const BorderSide(color: AppColors.burgundy),
-          minimumSize: const Size.fromHeight(48),
+          minimumSize: const Size.fromHeight(56),
           shape: const StadiumBorder(),
         ),
       ),
       textButtonTheme: TextButtonThemeData(
         style: TextButton.styleFrom(
           foregroundColor: AppColors.burgundy,
-          minimumSize: const Size(0, 48),
+          minimumSize: const Size(0, 56),
           shape: const StadiumBorder(),
         ),
+      ),
+      listTileTheme: const ListTileThemeData(
+        minTileHeight: 64,
       ),
       chipTheme: ChipThemeData(
         shape: const StadiumBorder(),
@@ -158,12 +161,12 @@ abstract final class AppTheme {
         backgroundColor: Colors.white,
         selectedColor: AppColors.inkWarm,
         labelStyle: const TextStyle(
-          fontSize: 12,
+          fontSize: 14,
           fontWeight: FontWeight.w600,
           color: AppColors.inkWarm,
         ),
         secondaryLabelStyle: const TextStyle(
-          fontSize: 12,
+          fontSize: 14,
           fontWeight: FontWeight.w600,
           color: Colors.white,
         ),

@@ -7,16 +7,26 @@ class FloatingNavBar extends StatelessWidget {
     required this.selectedIndex,
     required this.onSelectTab,
     required this.onAddPressed,
+    this.showHome = true,
+    this.showBookings = true,
+    this.showNew = true,
+    this.showPayments = true,
+    this.showMore = true,
     super.key,
   });
 
   final int selectedIndex;
   final ValueChanged<int> onSelectTab;
   final VoidCallback onAddPressed;
+  final bool showHome;
+  final bool showBookings;
+  final bool showNew;
+  final bool showPayments;
+  final bool showMore;
 
-  static const double _barHeight = 64;
-  static const double _fabSize = 56;
-  static const double _radius = 34;
+  static const double _barHeight = 60;
+  static const double _fabSize = 52;
+  static const double _radius = 30;
 
   @override
   Widget build(BuildContext context) {
@@ -24,13 +34,13 @@ class FloatingNavBar extends StatelessWidget {
       top: false,
       child: Padding(
         padding: const EdgeInsets.fromLTRB(
-          AppSpacing.xl,
+          AppSpacing.pagePad,
           0,
-          AppSpacing.xl,
-          AppSpacing.xl,
+          AppSpacing.pagePad,
+          AppSpacing.md,
         ),
         child: SizedBox(
-          height: _barHeight + (_fabSize * 0.35),
+          height: _barHeight + (_fabSize * 0.32),
           child: Stack(
             alignment: Alignment.bottomCenter,
             clipBehavior: Clip.none,
@@ -42,47 +52,84 @@ class FloatingNavBar extends StatelessWidget {
                 child: CustomPaint(
                   painter: _NotchedPillPainter(
                     radius: _radius,
-                    notchRadius: 36,
+                    notchRadius: 33,
                     fillColor: Colors.white.withValues(alpha: 0.94),
                     borderColor: AppColors.border,
                   ),
                   child: ClipPath(
                     clipper: _NotchedPillClipper(
                       radius: _radius,
-                      notchRadius: 36,
+                      notchRadius: 33,
                     ),
                     child: Row(
                       children: [
-                        _NavSlot(
-                          icon: Icons.home_outlined,
-                          selectedIcon: Icons.home_rounded,
-                          label: 'Dashboard',
-                          isSelected: selectedIndex == 0,
-                          onTap: () => onSelectTab(0),
-                        ),
-                        _NavSlot(
-                          icon: Icons.people_outline_rounded,
-                          selectedIcon: Icons.people_rounded,
-                          label: 'Customers & Services',
-                          isSelected: selectedIndex == 1,
-                          onTap: () => onSelectTab(1),
-                        ),
-                        // Center gap for raised "+" button
-                        const SizedBox(width: 72),
-                        _NavSlot(
-                          icon: Icons.receipt_long_outlined,
-                          selectedIcon: Icons.receipt_long_rounded,
-                          label: 'Payments',
-                          isSelected: selectedIndex == 2,
-                          onTap: () => onSelectTab(2),
-                        ),
-                        _NavSlot(
-                          icon: Icons.person_outline_rounded,
-                          selectedIcon: Icons.person_rounded,
-                          label: 'Profile',
-                          isSelected: selectedIndex == 3,
-                          onTap: () => onSelectTab(3),
-                        ),
+                        if (showHome)
+                          _NavSlot(
+                            icon: Icons.home_outlined,
+                            selectedIcon: Icons.home_rounded,
+                            label: 'Home',
+                            isSelected: selectedIndex == 0,
+                            onTap: () => onSelectTab(0),
+                          ),
+                        if (showBookings)
+                          _NavSlot(
+                            icon: Icons.directions_car_outlined,
+                            selectedIcon: Icons.directions_car_rounded,
+                            label: 'Bookings',
+                            isSelected: selectedIndex == 1,
+                            onTap: () => onSelectTab(1),
+                          ),
+                        // Center gap for raised "+" button + "New" label
+                        if (showNew)
+                          Expanded(
+                            child: Semantics(
+                              button: true,
+                              label: 'New',
+                              child: Tooltip(
+                                message: 'New booking',
+                                child: InkWell(
+                                  onTap: onAddPressed,
+                                  borderRadius: BorderRadius.circular(
+                                    AppRadius.pill,
+                                  ),
+                                  child: Padding(
+                                    padding: const EdgeInsets.only(bottom: 6),
+                                    child: Align(
+                                      alignment: Alignment.bottomCenter,
+                                      child: FittedBox(
+                                        fit: BoxFit.scaleDown,
+                                        child: Text(
+                                          'New',
+                                          maxLines: 1,
+                                          style: const TextStyle(
+                                            fontSize: 12,
+                                            fontWeight: FontWeight.w700,
+                                            color: AppColors.burgundy,
+                                          ),
+                                        ),
+                                      ),
+                                    ),
+                                  ),
+                                ),
+                              ),
+                            ),
+                          ),
+                        if (showPayments)
+                          _NavSlot(
+                            icon: Icons.receipt_long_outlined,
+                            selectedIcon: Icons.receipt_long_rounded,
+                            label: 'Payments',
+                            isSelected: selectedIndex == 2,
+                            onTap: () => onSelectTab(2),
+                          ),
+                        if (showMore)
+                          _NavSlot(
+                            icon: Icons.menu_rounded,
+                            selectedIcon: Icons.menu_rounded,
+                            label: 'More',
+                            isSelected: selectedIndex == 3,
+                            onTap: () => onSelectTab(3),
+                          ),
                       ],
                     ),
                   ),
@@ -90,36 +137,41 @@ class FloatingNavBar extends StatelessWidget {
               ),
 
               // Raised center "+" button
-              Positioned(
-                top: 0,
-                child: Semantics(
-                  button: true,
-                  label: 'Add Customer & Service',
-                  child: Tooltip(
-                    message: 'Add Customer & Service',
-                    child: Container(
-                      width: _fabSize,
-                      height: _fabSize,
-                      decoration: const BoxDecoration(
-                        shape: BoxShape.circle,
-                        gradient: LinearGradient(
-                          colors: [AppColors.burgundy, AppColors.burgundyDark],
-                          begin: Alignment.topLeft,
-                          end: Alignment.bottomRight,
+              if (showNew)
+                Positioned(
+                  top: 0,
+                  child: Semantics(
+                    button: true,
+                    label: 'New',
+                    child: Tooltip(
+                      message: 'New booking',
+                      child: Container(
+                        width: _fabSize,
+                        height: _fabSize,
+                        decoration: const BoxDecoration(
+                          shape: BoxShape.circle,
+                          gradient: LinearGradient(
+                            colors: [
+                              AppColors.burgundy,
+                              AppColors.burgundyDark,
+                            ],
+                            begin: Alignment.topLeft,
+                            end: Alignment.bottomRight,
+                          ),
+                          boxShadow: AppShadows.fabGlow,
                         ),
-                        boxShadow: AppShadows.fabGlow,
-                      ),
-                      child: Material(
-                        color: Colors.transparent,
-                        shape: const CircleBorder(),
-                        clipBehavior: Clip.antiAlias,
-                        child: InkWell(
-                          onTap: onAddPressed,
-                          child: const Center(
-                            child: Icon(
-                              Icons.add_rounded,
-                              color: Colors.white,
-                              size: 28,
+                        child: Material(
+                          color: Colors.transparent,
+                          shape: const CircleBorder(),
+                          clipBehavior: Clip.antiAlias,
+                          child: InkWell(
+                            onTap: onAddPressed,
+                            child: const Center(
+                              child: Icon(
+                                Icons.add_rounded,
+                                color: Colors.white,
+                                size: 28,
+                              ),
                             ),
                           ),
                         ),
@@ -127,7 +179,6 @@ class FloatingNavBar extends StatelessWidget {
                     ),
                   ),
                 ),
-              ),
             ],
           ),
         ),
@@ -136,7 +187,7 @@ class FloatingNavBar extends StatelessWidget {
   }
 }
 
-class _NavSlot extends StatelessWidget {
+class _NavSlot extends StatefulWidget {
   const _NavSlot({
     required this.icon,
     required this.selectedIcon,
@@ -152,42 +203,83 @@ class _NavSlot extends StatelessWidget {
   final VoidCallback onTap;
 
   @override
+  State<_NavSlot> createState() => _NavSlotState();
+}
+
+class _NavSlotState extends State<_NavSlot> {
+  bool _pressed = false;
+
+  @override
   Widget build(BuildContext context) {
     return Expanded(
       child: Semantics(
         button: true,
-        selected: isSelected,
-        label: label,
+        selected: widget.isSelected,
+        label: widget.label,
         child: Tooltip(
-          message: label,
+          message: widget.label,
           child: Material(
             color: Colors.transparent,
             child: InkWell(
-              onTap: onTap,
+              onTap: widget.onTap,
+              onHighlightChanged: (v) {
+                if (_pressed != v) setState(() => _pressed = v);
+              },
               borderRadius: BorderRadius.circular(AppRadius.pill),
-              child: ConstrainedBox(
-                constraints: const BoxConstraints(minHeight: 48, minWidth: 48),
-                child: Column(
-                  mainAxisAlignment: MainAxisAlignment.center,
-                  children: [
-                    Icon(
-                      isSelected ? selectedIcon : icon,
-                      size: 24,
-                      color: isSelected
-                          ? AppColors.burgundy
-                          : AppColors.mutedWarm,
+              child: AnimatedScale(
+                scale: _pressed ? 0.94 : 1.0,
+                duration: const Duration(milliseconds: 200),
+                curve: Curves.easeOut,
+                child: ConstrainedBox(
+                  constraints: const BoxConstraints(minHeight: 48, minWidth: 48),
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(horizontal: 2),
+                    child: Column(
+                      mainAxisAlignment: MainAxisAlignment.center,
+                      children: [
+                        AnimatedContainer(
+                          duration: const Duration(milliseconds: 200),
+                          curve: Curves.easeOut,
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 10,
+                            vertical: 2,
+                          ),
+                          decoration: BoxDecoration(
+                            color: widget.isSelected
+                                ? AppColors.softBurgundy
+                                : Colors.transparent,
+                            borderRadius: BorderRadius.circular(AppRadius.pill),
+                          ),
+                          child: Icon(
+                            widget.isSelected
+                                ? widget.selectedIcon
+                                : widget.icon,
+                            size: 22,
+                            color: widget.isSelected
+                                ? AppColors.burgundy
+                                : AppColors.mutedWarm,
+                          ),
+                        ),
+                        const SizedBox(height: 1),
+                        Flexible(
+                          child: FittedBox(
+                            fit: BoxFit.scaleDown,
+                            child: Text(
+                              widget.label,
+                              maxLines: 1,
+                              style: TextStyle(
+                                fontSize: 12,
+                                fontWeight: FontWeight.w700,
+                                color: widget.isSelected
+                                    ? AppColors.burgundy
+                                    : AppColors.mutedWarm,
+                              ),
+                            ),
+                          ),
+                        ),
+                      ],
                     ),
-                    const SizedBox(height: 4),
-                    AnimatedContainer(
-                      duration: const Duration(milliseconds: 180),
-                      width: isSelected ? 5 : 0,
-                      height: isSelected ? 5 : 0,
-                      decoration: const BoxDecoration(
-                        color: AppColors.burgundy,
-                        shape: BoxShape.circle,
-                      ),
-                    ),
-                  ],
+                  ),
                 ),
               ),
             ),

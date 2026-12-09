@@ -9,8 +9,8 @@ export 'app.dart';
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
   await Supabase.initialize(
-    url: 'https://ixopirijqdohqkfozwrc.supabase.co',
-    publishableKey: 'sb_publishable_gp5XY23yOFakmZMtzZo0RQ_4wKiAHBf',
+    url: 'https://noqwotpvucakvksjlrpv.supabase.co',
+    publishableKey: 'sb_publishable_oJJutDFPi-YYvgPgU5Zsvg_mTpc3iiW',
   );
   await AppData.instance.initializeFromSupabase();
   runApp(const TmdsApp());

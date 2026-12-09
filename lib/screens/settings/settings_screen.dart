@@ -2,15 +2,17 @@ import 'package:flutter/material.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 import '../../core/theme/app_colors.dart';
+import '../../core/theme/text_scale_controller.dart';
 import '../../core/utils/validators.dart';
 import '../../widgets/app_card.dart';
 import '../../widgets/app_dialogs.dart';
-import '../../widgets/app_drawer.dart';
 import '../../widgets/app_snackbar.dart';
+import '../../widgets/form_helpers.dart';
 import '../../widgets/page_container.dart';
 import '../auth/login_screen.dart';
 import '../help/help_screen.dart';
 import '../module/module_screen.dart';
+import '../../models/user_profile.dart';
 import '../../services/app_data.dart';
 
 class SettingsScreen extends StatefulWidget {
@@ -72,6 +74,9 @@ class _SettingsScreenState extends State<SettingsScreen> {
     final currentPwController  = TextEditingController();
     final newPwController      = TextEditingController();
     final confirmPwController  = TextEditingController();
+    final currentFocus         = FocusNode();
+    final newFocus             = FocusNode();
+    final confirmFocus         = FocusNode();
     final userEmail = Supabase.instance.client.auth.currentUser?.email ?? '';
     bool obscureCurrent  = true;
     bool obscureNew      = true;
@@ -137,16 +142,18 @@ class _SettingsScreenState extends State<SettingsScreen> {
                       'Enter your current password, then your new password below.',
                       style: Theme.of(ctx).textTheme.bodySmall,
                     ),
-                    const SizedBox(height: 16),
+                    const SizedBox(height: 12),
+                    const FormRequiredLegend(),
 
                     // Current password
                     TextFormField(
                       controller: currentPwController,
+                      focusNode: currentFocus,
                       obscureText: obscureCurrent,
                       textInputAction: TextInputAction.next,
                       autofillHints: const [AutofillHints.password],
                       decoration: InputDecoration(
-                        labelText: 'Current Password',
+                        labelText: 'Current Password *',
                         prefixIcon: const Icon(Icons.lock_outline),
                         border: const OutlineInputBorder(),
                         suffixIcon: IconButton(
@@ -165,12 +172,13 @@ class _SettingsScreenState extends State<SettingsScreen> {
                     // New password
                     TextFormField(
                       controller: newPwController,
+                      focusNode: newFocus,
                       obscureText: obscureNew,
                       textInputAction: TextInputAction.next,
                       autofillHints: const [AutofillHints.newPassword],
                       onChanged: (_) => setModal(() {}),
                       decoration: InputDecoration(
-                        labelText: 'New Password',
+                        labelText: 'New Password *',
                         prefixIcon: const Icon(Icons.lock_open_outlined),
                         border: const OutlineInputBorder(),
                         suffixIcon: IconButton(
@@ -182,10 +190,12 @@ class _SettingsScreenState extends State<SettingsScreen> {
                               setModal(() => obscureNew = !obscureNew),
                         ),
                       ),
-                      validator: (v) => AppValidators.strongPassword(
-                        v,
-                        email: userEmail,
-                      ),
+                      validator: (v) =>
+                          AppValidators.newPasswordDifferentFromCurrent(
+                            v,
+                            currentPwController.text,
+                            email: userEmail,
+                          ),
                     ),
                     const SizedBox(height: 8),
 
@@ -245,11 +255,12 @@ class _SettingsScreenState extends State<SettingsScreen> {
                     // Confirm new password
                     TextFormField(
                       controller: confirmPwController,
+                      focusNode: confirmFocus,
                       obscureText: obscureConfirm,
                       textInputAction: TextInputAction.done,
                       autofillHints: const [AutofillHints.newPassword],
                       decoration: InputDecoration(
-                        labelText: 'Confirm New Password',
+                        labelText: 'Confirm New Password *',
                         prefixIcon: const Icon(Icons.lock_outlined),
                         border: const OutlineInputBorder(),
                         suffixIcon: IconButton(
@@ -283,9 +294,41 @@ class _SettingsScreenState extends State<SettingsScreen> {
                 onPressed: isLoading
                     ? null
                     : () async {
-                        if (!(formKey.currentState?.validate() ?? false)) {
-                          return;
-                        }
+                        final valid =
+                            AppFormHelpers.validateAndFocusFirstInvalid(
+                              formKey,
+                              [
+                                (
+                                  node: currentFocus,
+                                  isInvalid: () =>
+                                      AppValidators.loginPassword(
+                                        currentPwController.text,
+                                      ) !=
+                                      null,
+                                ),
+                                (
+                                  node: newFocus,
+                                  isInvalid: () =>
+                                      AppValidators
+                                          .newPasswordDifferentFromCurrent(
+                                            newPwController.text,
+                                            currentPwController.text,
+                                            email: userEmail,
+                                          ) !=
+                                      null,
+                                ),
+                                (
+                                  node: confirmFocus,
+                                  isInvalid: () =>
+                                      AppValidators.confirmPassword(
+                                        confirmPwController.text,
+                                        newPwController.text,
+                                      ) !=
+                                      null,
+                                ),
+                              ],
+                            );
+                        if (!valid) return;
                         final current = currentPwController.text.trim();
                         final newPw   = newPwController.text.trim();
 
@@ -345,22 +388,19 @@ class _SettingsScreenState extends State<SettingsScreen> {
     return Scaffold(
     backgroundColor: AppColors.background,
     appBar: AppBar(
-      automaticallyImplyLeading: !isWide,
-      leading: isWide
-          ? null
-          : Builder(
-              builder: (ctx) => IconButton(
-                icon: const Icon(Icons.menu, color: AppColors.inkWarm),
-                tooltip: 'Open menu',
-                onPressed: () => Scaffold.of(ctx).openDrawer(),
-              ),
-            ),
+      automaticallyImplyLeading: false,
+      leading: (!isWide && Navigator.canPop(context))
+          ? IconButton(
+              icon: const Icon(Icons.arrow_back, color: AppColors.inkWarm),
+              tooltip: 'Back',
+              onPressed: () => Navigator.pop(context),
+            )
+          : null,
       title: Text(
         'Settings',
         style: Theme.of(context).textTheme.titleLarge,
       ),
     ),
-    drawer: isWide ? null : const TmdsDrawer(currentRoute: 'Settings'),
     body: PageContainer(
       maxWidth: 600,
       child: ListView(
@@ -372,6 +412,63 @@ class _SettingsScreenState extends State<SettingsScreen> {
         ),
         const SizedBox(height: 14),
 
+        // ── Display / Text size ───────────────────────────
+        _sectionLabel('Display'),
+        const SizedBox(height: 8),
+        AppCard(
+          child: ValueListenableBuilder<TextSizeOption>(
+            valueListenable: TextScaleController.instance.option,
+            builder: (context, currentOption, _) {
+              final theme = Theme.of(context);
+              return Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text('Text size', style: theme.textTheme.titleMedium),
+                  const SizedBox(height: AppSpacing.xs),
+                  Text(
+                    'Makes words and numbers easier to read across the app.',
+                    style: theme.textTheme.bodySmall,
+                  ),
+                  const SizedBox(height: AppSpacing.md),
+                  Wrap(
+                    spacing: AppSpacing.sm,
+                    runSpacing: AppSpacing.sm,
+                    children: TextSizeOption.values.map((opt) {
+                      final selected = opt == currentOption;
+                      return selected
+                          ? FilledButton(
+                              style: FilledButton.styleFrom(
+                                minimumSize: const Size(0, 56),
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: AppSpacing.lg,
+                                ),
+                              ),
+                              onPressed: () =>
+                                  TextScaleController.instance.setOption(opt),
+                              child: Text(opt.label),
+                            )
+                          : OutlinedButton(
+                              style: OutlinedButton.styleFrom(
+                                foregroundColor: AppColors.inkWarm,
+                                side: const BorderSide(color: AppColors.border),
+                                minimumSize: const Size(0, 56),
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: AppSpacing.lg,
+                                ),
+                              ),
+                              onPressed: () =>
+                                  TextScaleController.instance.setOption(opt),
+                              child: Text(opt.label),
+                            );
+                    }).toList(),
+                  ),
+                ],
+              );
+            },
+          ),
+        ),
+        const SizedBox(height: 18),
+
         // ── Data & Records ────────────────────────────────
         _sectionLabel('Data & Records'),
         const SizedBox(height: 8),
@@ -379,40 +476,60 @@ class _SettingsScreenState extends State<SettingsScreen> {
           padding: EdgeInsets.zero,
           child: Column(
             children: [
-              ListTile(
-                onTap: () {
-                  Navigator.push(
-                    context,
-                    MaterialPageRoute(
-                      builder: (_) => const ModuleScreen(
-                        module: AppModule.customers,
-                        initialFilter: 'Archived',
+              if (AppData.instance.canView(AppModuleKey.archives))
+                ListTile(
+                  onTap: () {
+                    Navigator.push(
+                      context,
+                      MaterialPageRoute(
+                        builder: (_) => const ModuleScreen(
+                          module: AppModule.customers,
+                          initialFilter: 'Archived',
+                        ),
                       ),
+                    );
+                  },
+                  leading: const Icon(
+                    Icons.archive_outlined,
+                    color: AppColors.burgundy,
+                  ),
+                  title: const Text('View Archives'),
+                  subtitle: const Text(
+                    'Access completed and auto-archived records',
+                  ),
+                  trailing: const Icon(
+                    Icons.chevron_right,
+                    color: AppColors.mutedWarm,
+                  ),
+                ),
+              if (AppData.instance.canView(AppModuleKey.archives) &&
+                  AppData.instance.canEdit(AppModuleKey.archives))
+                const Divider(
+                  height: 1,
+                  indent: 16,
+                  endIndent: 16,
+                  color: AppColors.border,
+                ),
+              if (AppData.instance.canEdit(AppModuleKey.archives))
+                ListTile(
+                  onTap: _confirmDeleteAllArchives,
+                  leading: const Icon(
+                    Icons.delete_forever,
+                    color: AppColors.danger,
+                  ),
+                  title: const Text(
+                    'Delete Archives',
+                    style: TextStyle(
+                      color: AppColors.danger,
+                      fontWeight: FontWeight.w600,
                     ),
-                  );
-                },
-                leading: const Icon(
-                  Icons.archive_outlined,
-                  color: AppColors.burgundy,
+                  ),
+                  subtitle: const Text('Permanently remove all archived records'),
+                  trailing: const Icon(
+                    Icons.chevron_right,
+                    color: AppColors.danger,
+                  ),
                 ),
-                title: const Text('View Archives'),
-                subtitle: const Text('Access completed and auto-archived records'),
-                trailing: const Icon(Icons.chevron_right, color: AppColors.mutedWarm),
-              ),
-              const Divider(height: 1, indent: 16, endIndent: 16, color: AppColors.border),
-              ListTile(
-                onTap: _confirmDeleteAllArchives,
-                leading: const Icon(
-                  Icons.delete_forever,
-                  color: AppColors.danger,
-                ),
-                title: const Text(
-                  'Delete Archives',
-                  style: TextStyle(color: AppColors.danger, fontWeight: FontWeight.w600),
-                ),
-                subtitle: const Text('Permanently remove all archived records'),
-                trailing: const Icon(Icons.chevron_right, color: AppColors.danger),
-              ),
             ],
           ),
         ),

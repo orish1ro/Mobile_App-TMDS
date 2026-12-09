@@ -89,6 +89,20 @@ class _LoginScreenState extends State<LoginScreen> {
       await _saveCredentials();
       await AppData.instance.initializeFromSupabase();
 
+      final profile = AppData.instance.currentProfile;
+      if (profile == null || !profile.active) {
+        await Supabase.instance.client.auth.signOut();
+        AppData.instance.clearData();
+        if (mounted) {
+          setState(() => loading = false);
+          AppSnackbar.showError(
+            context,
+            'Your account is not active. Ask your admin for access.',
+          );
+        }
+        return;
+      }
+
       if (!mounted) return;
       Navigator.pushReplacement(
         context,
@@ -155,7 +169,7 @@ class _LoginScreenState extends State<LoginScreen> {
                     textInputAction: TextInputAction.done,
                     autofillHints: const [AutofillHints.email],
                     decoration: const InputDecoration(
-                      labelText: 'Admin email address',
+                      labelText: 'Admin email address *',
                       prefixIcon: Icon(Icons.email_outlined),
                     ),
                     validator: AppValidators.email,
@@ -460,7 +474,7 @@ class _LoginScreenState extends State<LoginScreen> {
                             decoration: InputDecoration(
                               filled: true,
                               fillColor: AppColors.burgundyInputFill,
-                              labelText: 'Email address',
+                              labelText: 'Email address *',
                               labelStyle: const TextStyle(color: Colors.white70),
                               prefixIcon: const Icon(
                                 Icons.email_outlined,
@@ -495,7 +509,7 @@ class _LoginScreenState extends State<LoginScreen> {
                             decoration: InputDecoration(
                               filled: true,
                               fillColor: AppColors.burgundyInputFill,
-                              labelText: 'Password',
+                              labelText: 'Password *',
                               labelStyle: const TextStyle(color: Colors.white70),
                               prefixIcon: const Icon(
                                 Icons.lock_outline,

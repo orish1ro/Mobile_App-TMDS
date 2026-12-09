@@ -2,6 +2,8 @@ import 'package:flutter/material.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 import '../core/theme/app_colors.dart';
+import '../models/user_profile.dart';
+import '../screens/admin/user_management_screen.dart';
 import '../screens/auth/login_screen.dart';
 import '../screens/help/help_screen.dart';
 import '../screens/home/home_screen.dart';
@@ -148,183 +150,234 @@ class TmdsSideMenu extends StatelessWidget {
 
             // Grouped Navigation Items
             Expanded(
-              child: ListView(
-                padding: EdgeInsets.symmetric(
-                  horizontal: isCollapsed ? 10 : 12,
-                  vertical: 4,
-                ),
-                children: [
-                  if (!isCollapsed) _sectionLabel('Operations'),
-                  _menuItem(
-                    context: context,
-                    icon: Icons.home_outlined,
-                    selectedIcon: Icons.home_rounded,
-                    label: 'Dashboard',
-                    isSelected: currentRoute == 'Dashboard',
-                    onTap: () {
-                      _closeDrawerIfNeeded(context);
-                      Navigator.pushAndRemoveUntil(
-                        context,
-                        MaterialPageRoute(
-                          builder: (_) => const HomeScreen(initialIndex: 0),
+              child: ListenableBuilder(
+                listenable: AppData.instance,
+                builder: (context, _) {
+                  final data = AppData.instance;
+                  return ListView(
+                    padding: EdgeInsets.symmetric(
+                      horizontal: isCollapsed ? 10 : 12,
+                      vertical: 4,
+                    ),
+                    children: [
+                      if (!isCollapsed &&
+                          (data.canView(AppModuleKey.dashboard) ||
+                              data.canView(AppModuleKey.bookings) ||
+                              data.canView(AppModuleKey.services) ||
+                              data.canView(AppModuleKey.payments)))
+                        _sectionLabel('Operations'),
+                      if (data.canView(AppModuleKey.dashboard))
+                        _menuItem(
+                          context: context,
+                          icon: Icons.home_outlined,
+                          selectedIcon: Icons.home_rounded,
+                          label: 'Home',
+                          isSelected:
+                              currentRoute == 'Dashboard' ||
+                              currentRoute == 'Home',
+                          onTap: () {
+                            _closeDrawerIfNeeded(context);
+                            Navigator.pushAndRemoveUntil(
+                              context,
+                              MaterialPageRoute(
+                                builder: (_) =>
+                                    const HomeScreen(initialIndex: 0),
+                              ),
+                              (route) => false,
+                            );
+                          },
                         ),
-                        (route) => false,
-                      );
-                    },
-                  ),
-                  _menuItem(
-                    context: context,
-                    icon: Icons.people_outline_rounded,
-                    selectedIcon: Icons.people_rounded,
-                    label: 'Customers & Services',
-                    isSelected: currentRoute == 'Customers & Services',
-                    onTap: () {
-                      _closeDrawerIfNeeded(context);
-                      Navigator.pushAndRemoveUntil(
-                        context,
-                        MaterialPageRoute(
-                          builder: (_) => const HomeScreen(initialIndex: 1),
+                      if (data.canView(AppModuleKey.bookings))
+                        _menuItem(
+                          context: context,
+                          icon: Icons.people_outline_rounded,
+                          selectedIcon: Icons.people_rounded,
+                          label: 'Bookings',
+                          isSelected:
+                              currentRoute == 'Customers & Services' ||
+                              currentRoute == 'Bookings',
+                          onTap: () {
+                            _closeDrawerIfNeeded(context);
+                            Navigator.pushAndRemoveUntil(
+                              context,
+                              MaterialPageRoute(
+                                builder: (_) =>
+                                    const HomeScreen(initialIndex: 1),
+                              ),
+                              (route) => false,
+                            );
+                          },
                         ),
-                        (route) => false,
-                      );
-                    },
-                  ),
-                  _menuItem(
-                    context: context,
-                    icon: Icons.add_circle_outline_rounded,
-                    selectedIcon: Icons.add_circle_rounded,
-                    label: 'Add Service',
-                    isSelected:
-                        currentRoute == 'Add Service' ||
-                        currentRoute == 'Add Service (Catalog)',
-                    onTap: () {
-                      _closeDrawerIfNeeded(context);
-                      if (currentRoute == 'Add Service' ||
-                          currentRoute == 'Add Service (Catalog)') {
-                        return;
-                      }
-                      Navigator.push(
-                        context,
-                        MaterialPageRoute(
-                          builder: (_) => const AddServiceScreen(),
+                      if (data.canView(AppModuleKey.services))
+                        _menuItem(
+                          context: context,
+                          icon: Icons.add_circle_outline_rounded,
+                          selectedIcon: Icons.add_circle_rounded,
+                          label: 'Add Service',
+                          isSelected:
+                              currentRoute == 'Add Service' ||
+                              currentRoute == 'Add Service (Catalog)',
+                          onTap: () {
+                            _closeDrawerIfNeeded(context);
+                            if (currentRoute == 'Add Service' ||
+                                currentRoute == 'Add Service (Catalog)') {
+                              return;
+                            }
+                            Navigator.push(
+                              context,
+                              MaterialPageRoute(
+                                builder: (_) => const AddServiceScreen(),
+                              ),
+                            );
+                          },
                         ),
-                      );
-                    },
-                  ),
-                  _menuItem(
-                    context: context,
-                    icon: Icons.receipt_long_outlined,
-                    selectedIcon: Icons.receipt_long_rounded,
-                    label: 'Payments',
-                    isSelected: currentRoute == 'Payments',
-                    onTap: () {
-                      _closeDrawerIfNeeded(context);
-                      Navigator.pushAndRemoveUntil(
-                        context,
-                        MaterialPageRoute(
-                          builder: (_) => const HomeScreen(initialIndex: 2),
+                      if (data.canView(AppModuleKey.payments))
+                        _menuItem(
+                          context: context,
+                          icon: Icons.receipt_long_outlined,
+                          selectedIcon: Icons.receipt_long_rounded,
+                          label: 'Payments',
+                          isSelected: currentRoute == 'Payments',
+                          onTap: () {
+                            _closeDrawerIfNeeded(context);
+                            Navigator.pushAndRemoveUntil(
+                              context,
+                              MaterialPageRoute(
+                                builder: (_) =>
+                                    const HomeScreen(initialIndex: 2),
+                              ),
+                              (route) => false,
+                            );
+                          },
                         ),
-                        (route) => false,
-                      );
-                    },
-                  ),
-                  const SizedBox(height: AppSpacing.md),
-                  if (!isCollapsed) _sectionLabel('Records'),
-                  _menuItem(
-                    context: context,
-                    icon: Icons.archive_outlined,
-                    selectedIcon: Icons.archive_rounded,
-                    label: 'Archives',
-                    isSelected: currentRoute == 'Archives',
-                    onTap: () {
-                      _closeDrawerIfNeeded(context);
-                      if (currentRoute == 'Archives') return;
-                      Navigator.pushReplacement(
-                        context,
-                        MaterialPageRoute(
-                          builder: (_) =>
-                              const ModuleScreen(module: AppModule.archives),
+                      if (data.canView(AppModuleKey.archives) ||
+                          data.canView(AppModuleKey.employees) ||
+                          data.canView(AppModuleKey.materials) ||
+                          data.canView(AppModuleKey.reports) ||
+                          data.isAdmin) ...[
+                        const SizedBox(height: AppSpacing.md),
+                        if (!isCollapsed) _sectionLabel('Records'),
+                      ],
+                      if (data.canView(AppModuleKey.archives))
+                        _menuItem(
+                          context: context,
+                          icon: Icons.archive_outlined,
+                          selectedIcon: Icons.archive_rounded,
+                          label: 'Archives',
+                          isSelected: currentRoute == 'Archives',
+                          onTap: () {
+                            _closeDrawerIfNeeded(context);
+                            if (currentRoute == 'Archives') return;
+                            Navigator.pushReplacement(
+                              context,
+                              MaterialPageRoute(
+                                builder: (_) => const ModuleScreen(
+                                  module: AppModule.archives,
+                                ),
+                              ),
+                            );
+                          },
                         ),
-                      );
-                    },
-                  ),
-                  _menuItem(
-                    context: context,
-                    icon: Icons.badge_outlined,
-                    selectedIcon: Icons.badge_rounded,
-                    label: 'Employees',
-                    isSelected: currentRoute == 'Employees',
-                    onTap: () {
-                      _closeDrawerIfNeeded(context);
-                      if (currentRoute == 'Employees') return;
-                      Navigator.push(
-                        context,
-                        MaterialPageRoute(
-                          builder: (_) =>
-                              const ModuleScreen(module: AppModule.employees),
+                      if (data.canView(AppModuleKey.employees))
+                        _menuItem(
+                          context: context,
+                          icon: Icons.badge_outlined,
+                          selectedIcon: Icons.badge_rounded,
+                          label: 'Employees',
+                          isSelected: currentRoute == 'Employees',
+                          onTap: () {
+                            _closeDrawerIfNeeded(context);
+                            if (currentRoute == 'Employees') return;
+                            Navigator.push(
+                              context,
+                              MaterialPageRoute(
+                                builder: (_) => const ModuleScreen(
+                                  module: AppModule.employees,
+                                ),
+                              ),
+                            );
+                          },
                         ),
-                      );
-                    },
-                  ),
-                  _menuItem(
-                    context: context,
-                    icon: Icons.inventory_2_outlined,
-                    selectedIcon: Icons.inventory_2_rounded,
-                    label: 'Material Records',
-                    isSelected: currentRoute == 'Material Records',
-                    onTap: () {
-                      _closeDrawerIfNeeded(context);
-                      if (currentRoute == 'Material Records') return;
-                      Navigator.push(
-                        context,
-                        MaterialPageRoute(
-                          builder: (_) =>
-                              const ModuleScreen(module: AppModule.materials),
+                      if (data.canView(AppModuleKey.materials))
+                        _menuItem(
+                          context: context,
+                          icon: Icons.inventory_2_outlined,
+                          selectedIcon: Icons.inventory_2_rounded,
+                          label: 'Material Records',
+                          isSelected: currentRoute == 'Material Records',
+                          onTap: () {
+                            _closeDrawerIfNeeded(context);
+                            if (currentRoute == 'Material Records') return;
+                            Navigator.push(
+                              context,
+                              MaterialPageRoute(
+                                builder: (_) => const ModuleScreen(
+                                  module: AppModule.materials,
+                                ),
+                              ),
+                            );
+                          },
                         ),
-                      );
-                    },
-                  ),
-                  _menuItem(
-                    context: context,
-                    icon: Icons.bar_chart_outlined,
-                    selectedIcon: Icons.bar_chart_rounded,
-                    label: 'Reports',
-                    isSelected: currentRoute == 'Reports',
-                    onTap: () {
-                      _closeDrawerIfNeeded(context);
-                      if (currentRoute == 'Reports') return;
-                      Navigator.push(
-                        context,
-                        MaterialPageRoute(
-                          builder: (_) => const ReportsScreen(),
+                      if (data.canView(AppModuleKey.reports))
+                        _menuItem(
+                          context: context,
+                          icon: Icons.bar_chart_outlined,
+                          selectedIcon: Icons.bar_chart_rounded,
+                          label: 'Reports',
+                          isSelected: currentRoute == 'Reports',
+                          onTap: () {
+                            _closeDrawerIfNeeded(context);
+                            if (currentRoute == 'Reports') return;
+                            Navigator.push(
+                              context,
+                              MaterialPageRoute(
+                                builder: (_) => const ReportsScreen(),
+                              ),
+                            );
+                          },
                         ),
-                      );
-                    },
-                  ),
-                  const SizedBox(height: AppSpacing.md),
-                  if (!isCollapsed) _sectionLabel('Account'),
-                  _menuItem(
-                    context: context,
-                    icon: Icons.person_outline_rounded,
-                    selectedIcon: Icons.person_rounded,
-                    label: 'Profile',
-                    isSelected: currentRoute == 'Profile',
-                    onTap: () {
-                      _closeDrawerIfNeeded(context);
-                      if (currentRoute == 'Profile') return;
-                      Navigator.push(
-                        context,
-                        MaterialPageRoute(
-                          builder: (_) => const ProfileScreen(),
+                      if (data.isAdmin)
+                        _menuItem(
+                          context: context,
+                          icon: Icons.manage_accounts_outlined,
+                          selectedIcon: Icons.manage_accounts_rounded,
+                          label: 'User Management',
+                          isSelected: currentRoute == 'User Management',
+                          onTap: () {
+                            _closeDrawerIfNeeded(context);
+                            if (currentRoute == 'User Management') return;
+                            Navigator.push(
+                              context,
+                              MaterialPageRoute(
+                                builder: (_) => const UserManagementScreen(),
+                              ),
+                            );
+                          },
                         ),
-                      );
-                    },
-                  ),
-                  _menuItem(
-                    context: context,
-                    icon: Icons.help_outline_rounded,
-                    selectedIcon: Icons.help_rounded,
-                    label: 'Help & User Guide',
+                      const SizedBox(height: AppSpacing.md),
+                      if (!isCollapsed) _sectionLabel('Account'),
+                      _menuItem(
+                        context: context,
+                        icon: Icons.person_outline_rounded,
+                        selectedIcon: Icons.person_rounded,
+                        label: 'Profile',
+                        isSelected: currentRoute == 'Profile',
+                        onTap: () {
+                          _closeDrawerIfNeeded(context);
+                          if (currentRoute == 'Profile') return;
+                          Navigator.push(
+                            context,
+                            MaterialPageRoute(
+                              builder: (_) => const ProfileScreen(),
+                            ),
+                          );
+                        },
+                      ),
+                      _menuItem(
+                        context: context,
+                        icon: Icons.help_outline_rounded,
+                        selectedIcon: Icons.help_rounded,
+                        label: 'Help & User Guide',
                     isSelected: currentRoute == 'Help & User Guide',
                     onTap: () {
                       _closeDrawerIfNeeded(context);
@@ -338,6 +391,8 @@ class TmdsSideMenu extends StatelessWidget {
                     },
                   ),
                 ],
+              );
+                },
               ),
             ),
 

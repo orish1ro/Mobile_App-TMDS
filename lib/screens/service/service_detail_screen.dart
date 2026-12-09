@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../../core/theme/app_colors.dart';
 import '../../models/customer_booking.dart';
+import '../../models/user_profile.dart';
 import '../../services/app_data.dart';
 import '../../widgets/app_card.dart';
 import '../../widgets/app_dialogs.dart';
@@ -82,7 +83,7 @@ class _ServiceDetailScreenState extends State<ServiceDetailScreen> {
     if (_booking.serviceStatus == 'Released') {
       AppSnackbar.showError(
         context,
-        'Once released, you cannot go back to Completed, In-Progress, etc.',
+        'Once released, you cannot go back to Completed, Working, etc.',
       );
       return;
     }
@@ -111,19 +112,30 @@ class _ServiceDetailScreenState extends State<ServiceDetailScreen> {
 
   @override
   Widget build(BuildContext context) {
-    return Scaffold(
-      backgroundColor: AppColors.background,
-      appBar: AppBar(
-        leading: IconButton(
-          tooltip: 'Back',
-          icon: const Icon(Icons.arrow_back, color: AppColors.inkWarm),
-          onPressed: () => Navigator.pop(context),
-        ),
-        title: Text(
-          'Service Details',
-          style: Theme.of(context).textTheme.titleLarge,
-        ),
-      ),
+    return ListenableBuilder(
+      listenable: AppData.instance,
+      builder: (context, _) {
+        final canEditBookings = AppData.instance.canEdit(AppModuleKey.bookings);
+        return Scaffold(
+          backgroundColor: AppColors.background,
+          appBar: AppBar(
+            leading: IconButton(
+              tooltip: 'Back',
+              icon: const Icon(Icons.arrow_back, color: AppColors.inkWarm),
+              onPressed: () => Navigator.pop(context),
+            ),
+            title: Text(
+              'Service Details',
+              style: Theme.of(context).textTheme.titleLarge,
+            ),
+            actions: [
+              if (!canEditBookings)
+                const Padding(
+                  padding: EdgeInsets.only(right: AppSpacing.md),
+                  child: StatusBadge('View only'),
+                ),
+            ],
+          ),
       body: PageContainer(
         maxWidth: 600,
         child: ListView(
@@ -187,36 +199,37 @@ class _ServiceDetailScreenState extends State<ServiceDetailScreen> {
                       Row(
                         children: [
                           StatusBadge(_booking.serviceStatus),
-                          PopupMenuButton<String>(
-                            icon: const Icon(
-                              Icons.arrow_drop_down,
-                              color: AppColors.muted,
-                              size: 20,
+                          if (canEditBookings)
+                            PopupMenuButton<String>(
+                              icon: const Icon(
+                                Icons.arrow_drop_down,
+                                color: AppColors.muted,
+                                size: 20,
+                              ),
+                              onSelected: _changeServiceStatus,
+                              itemBuilder: (_) => const [
+                                PopupMenuItem(
+                                  value: 'Pending',
+                                  child: Text('Pending'),
+                                ),
+                                PopupMenuItem(
+                                  value: 'In-Progress',
+                                  child: Text('Working'),
+                                ),
+                                PopupMenuItem(
+                                  value: 'Completed',
+                                  child: Text('Completed'),
+                                ),
+                                PopupMenuItem(
+                                  value: 'Released',
+                                  child: Text('Released'),
+                                ),
+                                PopupMenuItem(
+                                  value: 'Archived',
+                                  child: Text('Archive'),
+                                ),
+                              ],
                             ),
-                            onSelected: _changeServiceStatus,
-                            itemBuilder: (_) => const [
-                              PopupMenuItem(
-                                value: 'Pending',
-                                child: Text('Pending'),
-                              ),
-                              PopupMenuItem(
-                                value: 'In-Progress',
-                                child: Text('In-Progress'),
-                              ),
-                              PopupMenuItem(
-                                value: 'Completed',
-                                child: Text('Completed'),
-                              ),
-                              PopupMenuItem(
-                                value: 'Released',
-                                child: Text('Released'),
-                              ),
-                              PopupMenuItem(
-                                value: 'Archived',
-                                child: Text('Archive'),
-                              ),
-                            ],
-                          ),
                         ],
                       ),
                     ],
@@ -405,35 +418,39 @@ class _ServiceDetailScreenState extends State<ServiceDetailScreen> {
           const SizedBox(height: 16),
 
           // Delete Service Button
-          OutlinedButton.icon(
-            onPressed: () async {
-              final confirmed = await showConfirmDialog(
-                context: context,
-                title: 'Delete service record?',
-                message:
-                    'This will delete the service and all related payment logs.',
-                confirmLabel: 'Delete',
-                icon: Icons.delete_outline,
-                isDanger: true,
-              );
-              if (confirmed && context.mounted) {
-                AppData.instance.removeBooking(_booking.id);
-                Navigator.pop(context);
-              }
-            },
-            icon: const Icon(Icons.delete_outline),
-            label: const Text('Delete service record'),
-            style: OutlinedButton.styleFrom(
-              foregroundColor: AppColors.danger,
-              side: const BorderSide(color: AppColors.danger),
+          if (canEditBookings) ...[
+            OutlinedButton.icon(
+              onPressed: () async {
+                final confirmed = await showConfirmDialog(
+                  context: context,
+                  title: 'Delete service record?',
+                  message:
+                      'This will delete the service and all related payment logs.',
+                  confirmLabel: 'Delete',
+                  icon: Icons.delete_outline,
+                  isDanger: true,
+                );
+                if (confirmed && context.mounted) {
+                  AppData.instance.removeBooking(_booking.id);
+                  Navigator.pop(context);
+                }
+              },
+              icon: const Icon(Icons.delete_outline),
+              label: const Text('Delete service record'),
+              style: OutlinedButton.styleFrom(
+                foregroundColor: AppColors.danger,
+                side: const BorderSide(color: AppColors.danger),
+              ),
             ),
-          ),
-          const SizedBox(height: 14),
+            const SizedBox(height: 14),
+          ],
 
           const SizedBox(height: 30),
         ],
       ),
       ),
+    );
+      },
     );
   }
 }
@@ -443,7 +460,7 @@ class _StatusProgressStepper extends StatelessWidget {
 
   final String currentStatus;
 
-  static const _steps = ['Pending', 'In Progress', 'Completed', 'Released'];
+  static const _steps = ['Pending', 'Working', 'Completed', 'Released'];
 
   int get _activeIndex {
     final lower = currentStatus.trim().toLowerCase();

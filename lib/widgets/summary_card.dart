@@ -22,7 +22,6 @@ class SummaryCard extends StatelessWidget {
       decoration: BoxDecoration(
         color: Colors.white,
         borderRadius: BorderRadius.circular(AppRadius.r24),
-        border: Border.all(color: AppColors.border),
         boxShadow: AppShadows.softCard,
       ),
       clipBehavior: Clip.antiAlias,
@@ -32,7 +31,7 @@ class SummaryCard extends StatelessWidget {
           onTap: onTap,
           borderRadius: BorderRadius.circular(AppRadius.r24),
           child: Padding(
-            padding: const EdgeInsets.all(AppSpacing.lg),
+            padding: const EdgeInsets.all(AppSpacing.cardPad),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               mainAxisAlignment: MainAxisAlignment.center,
@@ -69,16 +68,12 @@ class SummaryCard extends StatelessWidget {
                       ),
                   ],
                 ),
-                const SizedBox(height: AppSpacing.sm),
+                const SizedBox(height: AppSpacing.xs),
                 Text(
                   label,
-                  maxLines: 1,
+                  maxLines: 2,
                   overflow: TextOverflow.ellipsis,
-                  style: const TextStyle(
-                    fontSize: 13,
-                    fontWeight: FontWeight.w500,
-                    color: AppColors.mutedWarm,
-                  ),
+                  style: Theme.of(context).textTheme.labelMedium,
                 ),
               ],
             ),

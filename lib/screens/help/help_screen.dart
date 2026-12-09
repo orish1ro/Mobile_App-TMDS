@@ -132,49 +132,43 @@ class _HelpScreenState extends State<HelpScreen> {
 
             // Quick section jump cards (hidden while searching)
             if (!isSearching)
-              SizedBox(
-                width: double.infinity,
-                child: SingleChildScrollView(
-                  scrollDirection: Axis.horizontal,
-                  padding: const EdgeInsets.fromLTRB(
-                    AppSpacing.xl,
-                    AppSpacing.xs,
-                    AppSpacing.xl,
-                    AppSpacing.sm,
-                  ),
-                  child: Row(
-                    children: [
-                      _quickCard(
-                        icon: Icons.rocket_launch_outlined,
-                        label: 'Getting started',
-                        onTap: () => _scrollTo(_gettingStartedKey),
-                      ),
-                      const SizedBox(width: AppSpacing.sm),
-                      _quickCard(
-                        icon: Icons.menu_book_outlined,
-                        label: 'User guide',
-                        onTap: () => _scrollTo(_userGuideKey),
-                      ),
-                      const SizedBox(width: AppSpacing.sm),
-                      _quickCard(
-                        icon: Icons.help_outline_rounded,
-                        label: 'FAQ',
-                        onTap: () => _scrollTo(_faqKey),
-                      ),
-                      const SizedBox(width: AppSpacing.sm),
-                      _quickCard(
-                        icon: Icons.label_outline_rounded,
-                        label: 'Status glossary',
-                        onTap: () => _scrollTo(_glossaryKey),
-                      ),
-                      const SizedBox(width: AppSpacing.sm),
-                      _quickCard(
-                        icon: Icons.info_outline_rounded,
-                        label: 'About',
-                        onTap: () => _scrollTo(_aboutKey),
-                      ),
-                    ],
-                  ),
+              Padding(
+                padding: const EdgeInsets.fromLTRB(
+                  AppSpacing.xl,
+                  AppSpacing.xs,
+                  AppSpacing.xl,
+                  AppSpacing.sm,
+                ),
+                child: Wrap(
+                  spacing: AppSpacing.sm,
+                  runSpacing: AppSpacing.sm,
+                  children: [
+                    _quickCard(
+                      icon: Icons.rocket_launch_outlined,
+                      label: 'Getting started',
+                      onTap: () => _scrollTo(_gettingStartedKey),
+                    ),
+                    _quickCard(
+                      icon: Icons.menu_book_outlined,
+                      label: 'User guide',
+                      onTap: () => _scrollTo(_userGuideKey),
+                    ),
+                    _quickCard(
+                      icon: Icons.help_outline_rounded,
+                      label: 'FAQ',
+                      onTap: () => _scrollTo(_faqKey),
+                    ),
+                    _quickCard(
+                      icon: Icons.label_outline_rounded,
+                      label: 'Status glossary',
+                      onTap: () => _scrollTo(_glossaryKey),
+                    ),
+                    _quickCard(
+                      icon: Icons.info_outline_rounded,
+                      label: 'About',
+                      onTap: () => _scrollTo(_aboutKey),
+                    ),
+                  ],
                 ),
               ),
 

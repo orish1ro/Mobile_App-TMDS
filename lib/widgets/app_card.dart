@@ -2,13 +2,13 @@ import 'package:flutter/material.dart';
 
 import '../core/theme/app_colors.dart';
 
-class AppCard extends StatelessWidget {
+class AppCard extends StatefulWidget {
   const AppCard({
     required this.child,
-    this.padding = const EdgeInsets.all(AppSpacing.lg),
+    this.padding = const EdgeInsets.all(AppSpacing.cardPad),
     this.margin,
     this.color = Colors.white,
-    this.borderColor = AppColors.border,
+    this.borderColor,
     this.onTap,
     super.key,
   });
@@ -21,28 +21,49 @@ class AppCard extends StatelessWidget {
   final VoidCallback? onTap;
 
   @override
-  Widget build(BuildContext context) {
-    final content = Padding(padding: padding, child: child);
+  State<AppCard> createState() => _AppCardState();
+}
 
-    return Container(
-      margin: margin,
+class _AppCardState extends State<AppCard> {
+  bool _pressed = false;
+
+  @override
+  Widget build(BuildContext context) {
+    final content = Padding(padding: widget.padding, child: widget.child);
+
+    final card = Container(
+      margin: widget.margin,
       decoration: BoxDecoration(
-        color: color,
+        color: widget.color,
         borderRadius: BorderRadius.circular(AppRadius.r24),
-        border: borderColor != null ? Border.all(color: borderColor!) : null,
+        border: widget.borderColor != null
+            ? Border.all(color: widget.borderColor!)
+            : null,
         boxShadow: AppShadows.softCard,
       ),
       clipBehavior: Clip.antiAlias,
-      child: onTap != null
+      child: widget.onTap != null
           ? Material(
               color: Colors.transparent,
               child: InkWell(
-                onTap: onTap,
+                onTap: widget.onTap,
+                onHighlightChanged: (v) {
+                  if (_pressed != v) setState(() => _pressed = v);
+                },
                 borderRadius: BorderRadius.circular(AppRadius.r24),
                 child: content,
               ),
             )
           : content,
+    );
+
+    if (widget.onTap == null) return card;
+
+    return AnimatedScale(
+      scale: _pressed ? 0.985 : 1.0,
+      duration: const Duration(milliseconds: 200),
+      curve: Curves.easeOut,
+      child: card,
     );
   }
 }

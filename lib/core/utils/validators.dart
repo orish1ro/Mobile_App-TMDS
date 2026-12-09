@@ -9,6 +9,14 @@ class PasswordRuleCheck {
 
 abstract final class AppValidators {
   static const double maxMoneyAmount = 9999999.99;
+  static const int maxReceiptPhotoBytes = 5 * 1024 * 1024; // 5 MB
+  static const Set<String> allowedReceiptExtensions = {
+    'jpg',
+    'jpeg',
+    'png',
+    'webp',
+    'heic',
+  };
 
   static final RegExp _letterRegex = RegExp(r'\p{L}', unicode: true);
   static final RegExp _personNameCharsRegex = RegExp(
@@ -325,9 +333,12 @@ abstract final class AppValidators {
     double? maxAllowed,
     String? maxErrorMessage,
     bool allowZero = false,
+    bool allowEmpty = false,
   }) {
     final raw = (value ?? '').trim().replaceAll(',', '');
-    if (raw.isEmpty) return '$label is required';
+    if (raw.isEmpty) {
+      return allowEmpty ? null : '$label is required';
+    }
     if (raw.contains('e') || raw.contains('E')) {
       return 'Enter a valid numeric amount';
     }
@@ -390,6 +401,126 @@ abstract final class AppValidators {
     }
     if (!_payoutRefRegex.hasMatch(trimmed)) {
       return 'Use letters, numbers, spaces, - or / only';
+    }
+    return null;
+  }
+
+  static String? requiredSelection(
+    String? value, {
+    String message = 'Please select an option',
+  }) {
+    if (value == null || value.trim().isEmpty) return message;
+    return null;
+  }
+
+  static String? newPasswordDifferentFromCurrent(
+    String? value,
+    String currentPassword, {
+    String? email,
+  }) {
+    final strongErr = strongPassword(value, email: email);
+    if (strongErr != null) return strongErr;
+    if ((value ?? '') == currentPassword) {
+      return 'New password must be different from your current password';
+    }
+    return null;
+  }
+
+  static String? dateRange(DateTime? start, DateTime? end) {
+    if (start == null || end == null) return null;
+    final startDay = DateTime(start.year, start.month, start.day);
+    final endDay = DateTime(end.year, end.month, end.day);
+    if (startDay.isAfter(endDay)) {
+      return 'Start date cannot be after end date';
+    }
+    return null;
+  }
+
+  static String? receiptPhotoFile(String fileName, int byteLength) {
+    final dotIdx = fileName.lastIndexOf('.');
+    final ext = dotIdx != -1 ? fileName.substring(dotIdx + 1).toLowerCase() : '';
+    if (!allowedReceiptExtensions.contains(ext)) {
+      return 'Select an image file (JPG, PNG, WEBP, or HEIC)';
+    }
+    if (byteLength > maxReceiptPhotoBytes) {
+      return 'Receipt photo must be 5 MB or smaller';
+    }
+    return null;
+  }
+
+  static String deriveEmployeeId(String name) =>
+      collapseSpaces(name).toLowerCase().replaceAll(' ', '_');
+
+  static String? uniqueEmployeeName(
+    String? value,
+    Iterable<({String id, String name})> existing, {
+    String? excludeId,
+  }) {
+    final baseErr = personName(value, label: 'Employee name');
+    if (baseErr != null) return baseErr;
+    final norm = collapseSpaces(value!).toLowerCase();
+    final derivedId = deriveEmployeeId(value);
+    for (final emp in existing) {
+      if (excludeId != null && emp.id == excludeId) continue;
+      final empNorm = collapseSpaces(emp.name).toLowerCase();
+      if (empNorm == norm || emp.id.toLowerCase() == derivedId) {
+        return 'An employee named "${collapseSpaces(emp.name)}" already exists';
+      }
+    }
+    return null;
+  }
+
+  static String? uniqueMasterServiceName(
+    String? value,
+    String category,
+    Iterable<({String id, String name, String category})> existing, {
+    String? excludeId,
+  }) {
+    final baseErr = catalogName(value, label: 'Service name');
+    if (baseErr != null) return baseErr;
+    final normName = collapseSpaces(value!).toLowerCase();
+    final normCat = collapseSpaces(category).toLowerCase();
+    for (final ms in existing) {
+      if (excludeId != null && ms.id == excludeId) continue;
+      if (collapseSpaces(ms.name).toLowerCase() == normName &&
+          collapseSpaces(ms.category).toLowerCase() == normCat) {
+        return 'A service with this name already exists in $category';
+      }
+    }
+    return null;
+  }
+
+  static String? uniqueProductName(
+    String? value,
+    int currentIndex,
+    List<String> allNames,
+  ) {
+    final baseErr = catalogName(value, label: 'Product name');
+    if (baseErr != null) return baseErr;
+    final norm = collapseSpaces(value!).toLowerCase();
+    for (int i = 0; i < allNames.length; i++) {
+      if (i == currentIndex) continue;
+      if (collapseSpaces(allNames[i]).toLowerCase() == norm) {
+        return 'Duplicate product name';
+      }
+    }
+    return null;
+  }
+
+  static String? payoutAmount(
+    String? value, {
+    required int selectedJobsCount,
+  }) {
+    final baseErr = moneyAmount(
+      value,
+      label: 'Amount given',
+      allowZero: true,
+    );
+    if (baseErr != null) return baseErr;
+    final raw = (value ?? '').trim().replaceAll(',', '');
+    final parsed = double.tryParse(raw) ?? 0.0;
+    if (parsed <= 0 && selectedJobsCount == 0) {
+      return 'Enter an amount or select at least one job';
     }
     return null;
   }

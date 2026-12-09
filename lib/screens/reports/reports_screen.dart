@@ -5,7 +5,6 @@ import '../../core/theme/app_colors.dart';
 import '../../services/app_data.dart';
 import '../../widgets/summary_card.dart';
 import '../../widgets/app_card.dart';
-import '../../widgets/app_drawer.dart';
 import '../../widgets/app_filter_chips.dart';
 import '../../widgets/empty_state.dart';
 import '../../widgets/money_text.dart';
@@ -79,22 +78,19 @@ class _ReportsScreenState extends State<ReportsScreen> {
     return Scaffold(
       backgroundColor: AppColors.background,
       appBar: AppBar(
-        automaticallyImplyLeading: !isWide,
-        leading: isWide
-            ? null
-            : Builder(
-                builder: (context) => IconButton(
-                  icon: const Icon(Icons.menu, color: AppColors.inkWarm),
-                  tooltip: 'Open menu',
-                  onPressed: () => Scaffold.of(context).openDrawer(),
-                ),
-              ),
+        automaticallyImplyLeading: false,
+        leading: (!isWide && Navigator.canPop(context))
+            ? IconButton(
+                icon: const Icon(Icons.arrow_back, color: AppColors.inkWarm),
+                tooltip: 'Back',
+                onPressed: () => Navigator.pop(context),
+              )
+            : null,
         title: Text(
           'Reports',
           style: Theme.of(context).textTheme.titleLarge,
         ),
       ),
-      drawer: isWide ? null : const TmdsDrawer(currentRoute: 'Reports'),
       body: ListenableBuilder(
         listenable: data,
         builder: (context, _) {

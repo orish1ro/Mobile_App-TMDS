@@ -9,8 +9,10 @@ import '../../models/service_item.dart';
 import '../../services/app_data.dart';
 import '../../widgets/app_card.dart';
 import '../../widgets/app_dialogs.dart';
+import '../../widgets/app_dropdown_field.dart';
 import '../../widgets/app_snackbar.dart';
 import '../../widgets/empty_state.dart';
+import '../../widgets/form_helpers.dart';
 import '../../widgets/money_text.dart';
 import '../../widgets/page_container.dart';
 import '../../widgets/status_badge.dart';
@@ -50,8 +52,10 @@ class _AddCustomerScreenState extends State<AddCustomerScreen> {
   final _customBrandController = TextEditingController();
   final _customModelController = TextEditingController();
 
-  String _selectedBrand = 'Toyota';
-  String _selectedModel = 'Fortuner';
+  String? _selectedBrand;
+  String? _selectedModel;
+  bool _isSaving = false;
+  String? _servicesError;
 
   final List<String> _brands = [
     'Toyota',
@@ -150,89 +154,87 @@ class _AddCustomerScreenState extends State<AddCustomerScreen> {
   }
 
   bool _validateCustomerStepAndFocus() {
-    final valid = _formKeyCustomer.currentState?.validate() ?? false;
-    if (valid) return true;
-
     final isBrandOther =
         _selectedBrand == 'Other' || _selectedBrand == 'Others';
     final isModelOther =
         _selectedModel == 'Other' || _selectedModel == 'Others';
 
-    final checks = <({String? error, FocusNode node})>[
-      (
-        error: AppValidators.personName(
-          _nameController.text,
-          label: 'Customer name',
-        ),
-        node: _nameFocusNode,
-      ),
-      (
-        error: AppValidators.phMobile(_phoneController.text, required: true),
-        node: _phoneFocusNode,
-      ),
-      (
-        error: AppValidators.optionalText(
-          _addressController.text,
-          maxLength: 200,
-          label: 'Home address',
-        ),
-        node: _addressFocusNode,
-      ),
-      if (isBrandOther)
+    return AppFormHelpers.validateAndFocusFirstInvalid(
+      _formKeyCustomer,
+      [
         (
-          error: AppValidators.vehiclePart(
-            _customBrandController.text,
-            label: 'Custom brand',
-            required: true,
-          ),
-          node: _customBrandFocusNode,
+          node: _nameFocusNode,
+          isInvalid: () =>
+              AppValidators.personName(
+                _nameController.text,
+                label: 'Customer name',
+              ) !=
+              null,
         ),
-      if (isModelOther)
         (
-          error: AppValidators.vehiclePart(
-            _customModelController.text,
-            label: 'Custom model',
-            required: true,
+          node: _phoneFocusNode,
+          isInvalid: () =>
+              AppValidators.phMobile(_phoneController.text, required: true) !=
+              null,
+        ),
+        (
+          node: _addressFocusNode,
+          isInvalid: () =>
+              AppValidators.optionalText(
+                _addressController.text,
+                maxLength: 200,
+                label: 'Home address',
+              ) !=
+              null,
+        ),
+        if (isBrandOther)
+          (
+            node: _customBrandFocusNode,
+            isInvalid: () =>
+                AppValidators.vehiclePart(
+                  _customBrandController.text,
+                  label: 'Custom brand',
+                  required: true,
+                ) !=
+                null,
           ),
-          node: _customModelFocusNode,
+        if (isModelOther)
+          (
+            node: _customModelFocusNode,
+            isInvalid: () =>
+                AppValidators.vehiclePart(
+                  _customModelController.text,
+                  label: 'Custom model',
+                  required: true,
+                ) !=
+                null,
+          ),
+        (
+          node: _plateFocusNode,
+          isInvalid: () => AppValidators.phPlate(_plateController.text) != null,
         ),
-      (
-        error: AppValidators.phPlate(_plateController.text),
-        node: _plateFocusNode,
-      ),
-      (
-        error: AppValidators.vehiclePart(
-          _colorController.text,
-          label: 'Color',
-          required: false,
+        (
+          node: _colorFocusNode,
+          isInvalid: () =>
+              AppValidators.vehiclePart(
+                _colorController.text,
+                label: 'Color',
+                required: false,
+              ) !=
+              null,
         ),
-        node: _colorFocusNode,
-      ),
-      (
-        error: AppValidators.optionalText(
-          _notesController.text,
-          maxLength: 500,
-          label: 'Notes',
+        (
+          node: _notesFocusNode,
+          isInvalid: () =>
+              AppValidators.optionalText(
+                _notesController.text,
+                maxLength: 500,
+                label: 'Notes',
+              ) !=
+              null,
         ),
-        node: _notesFocusNode,
-      ),
-    ];
-
-    for (final c in checks) {
-      if (c.error != null) {
-        c.node.requestFocus();
-        final ctx = c.node.context;
-        if (ctx != null) {
-          Scrollable.ensureVisible(
-            ctx,
-            duration: const Duration(milliseconds: 220),
-            alignment: 0.2,
-          );
-        }
-        break;
-      }
-    }
-    return false;
+      ],
+    );
   }
 
   double get totalDue =>
@@ -260,16 +262,13 @@ class _AddCustomerScreenState extends State<AddCustomerScreen> {
   }
 
   void _onBrandChanged(String? brand) {
-    if (brand == null) return;
     setState(() {
       _selectedBrand = brand;
+      _customModelController.clear();
       if (brand == 'Other' || brand == 'Others') {
         _selectedModel = 'Other';
       } else {
-        final models = _modelsByBrand[brand];
-        _selectedModel = (models != null && models.isNotEmpty)
-            ? models.first
-            : 'Standard';
+        _selectedModel = null;
       }
     });
   }
@@ -284,6 +283,10 @@ class _AddCustomerScreenState extends State<AddCustomerScreen> {
 
   void _openAddServiceDialog() {
     final serviceFormKey = GlobalKey<FormState>();
+    final nameFocus = FocusNode();
+    final priceFocus = FocusNode();
+    final customWorkerFocus = FocusNode();
+    bool isAddingService = false;
     String? selectedMasterServiceId;
     final customNameController = TextEditingController();
     final customPriceController = TextEditingController();
@@ -346,6 +349,7 @@ class _AddCustomerScreenState extends State<AddCustomerScreen> {
                           mainAxisSize: MainAxisSize.min,
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
+                      const FormRequiredLegend(),
                       // Quick choose from Master Services Catalog
                       if (masterServices.isNotEmpty) ...[
                         Text(
@@ -354,16 +358,11 @@ class _AddCustomerScreenState extends State<AddCustomerScreen> {
                               ?.copyWith(fontWeight: FontWeight.w700),
                         ),
                         const SizedBox(height: 6),
-                        DropdownButtonFormField<String>(
-                          initialValue: selectedMasterServiceId,
-                          hint: const Text('Choose standard service...'),
-                          isExpanded: true,
-                          decoration: const InputDecoration(
-                            contentPadding: EdgeInsets.symmetric(
-                              horizontal: 12,
-                              vertical: 10,
-                            ),
-                          ),
+                        AppDropdownField<String>(
+                          value: selectedMasterServiceId,
+                          hint: 'Choose standard service...',
+                          label: 'Master service',
+                          prefixIcon: Icons.miscellaneous_services_outlined,
                           items: [
                             ...masterServices.map((ms) {
                               return DropdownMenuItem(
@@ -376,23 +375,7 @@ class _AddCustomerScreenState extends State<AddCustomerScreen> {
                             }),
                             const DropdownMenuItem(
                               value: 'other_service',
-                              child: Row(
-                                children: [
-                                  Icon(
-                                    Icons.edit_note,
-                                    size: 18,
-                                    color: AppColors.burgundy,
-                                  ),
-                                  SizedBox(width: 6),
-                                  Text(
-                                    'Others (Type Custom Service...)',
-                                    style: TextStyle(
-                                      fontWeight: FontWeight.w700,
-                                      color: AppColors.burgundy,
-                                    ),
-                                  ),
-                                ],
-                              ),
+                              child: Text('Others (Type Custom Service...)'),
                             ),
                           ],
                           onChanged: (id) {
@@ -452,13 +435,14 @@ class _AddCustomerScreenState extends State<AddCustomerScreen> {
                         const SizedBox(height: 6),
                         TextFormField(
                           controller: customNameController,
+                          focusNode: nameFocus,
                           autofocus: true,
                           textCapitalization: TextCapitalization.words,
                           textInputAction: TextInputAction.next,
                           maxLength: 80,
+                          buildCounter: AppFormHelpers.buildCounterNearLimit,
                           decoration: const InputDecoration(
                             hintText: 'Type custom service name here...',
-                            counterText: '',
                             prefixIcon: Icon(
                               Icons.edit,
                               size: 18,
@@ -472,19 +456,20 @@ class _AddCustomerScreenState extends State<AddCustomerScreen> {
                       ] else ...[
                         // Service Name
                         Text(
-                          'Service Name',
+                          'Service Name *',
                           style: Theme.of(context).textTheme.labelMedium
                               ?.copyWith(fontWeight: FontWeight.w700),
                         ),
                         const SizedBox(height: 6),
                         TextFormField(
                           controller: customNameController,
+                          focusNode: nameFocus,
                           textCapitalization: TextCapitalization.words,
                           textInputAction: TextInputAction.next,
                           maxLength: 80,
+                          buildCounter: AppFormHelpers.buildCounterNearLimit,
                           decoration: const InputDecoration(
                             hintText: 'e.g. Detailing, Full Body Paint...',
-                            counterText: '',
                           ),
                           validator: (v) =>
                               AppValidators.catalogName(v, label: 'Service name'),
@@ -501,10 +486,13 @@ class _AddCustomerScreenState extends State<AddCustomerScreen> {
                       const SizedBox(height: 6),
                       TextFormField(
                         controller: customPriceController,
+                        focusNode: priceFocus,
                         keyboardType: const TextInputType.numberWithOptions(
                           decimal: true,
                         ),
-                        textInputAction: TextInputAction.done,
+                        textInputAction: assignedEmpName == 'other_worker'
+                            ? TextInputAction.next
+                            : TextInputAction.done,
                         inputFormatters: AppFormatters.decimalMoney(),
                         decoration: const InputDecoration(
                           prefixText: '₱ ',
@@ -534,16 +522,10 @@ class _AddCustomerScreenState extends State<AddCustomerScreen> {
                       ),
                       const SizedBox(height: 8),
 
-                      DropdownButtonFormField<String>(
-                        initialValue: selectedRoleFilter,
-                        decoration: const InputDecoration(
-                          labelText: 'Filter role',
-                          prefixIcon: Icon(Icons.filter_alt_outlined),
-                          contentPadding: EdgeInsets.symmetric(
-                            horizontal: 10,
-                            vertical: 10,
-                          ),
-                        ),
+                      AppDropdownField<String>(
+                        value: selectedRoleFilter,
+                        label: 'Filter role',
+                        prefixIcon: Icons.filter_alt_outlined,
                         items: availableRoles
                             .map(
                               (role) => DropdownMenuItem(
@@ -570,17 +552,11 @@ class _AddCustomerScreenState extends State<AddCustomerScreen> {
                           ),
                         )
                       else
-                        DropdownButtonFormField<String>(
-                          initialValue: assignedEmpName,
-                          hint: const Text('Select Assigned Employee'),
-                          isExpanded: true,
-                          decoration: const InputDecoration(
-                            prefixIcon: Icon(Icons.person_outline),
-                            contentPadding: EdgeInsets.symmetric(
-                              horizontal: 10,
-                              vertical: 10,
-                            ),
-                          ),
+                        AppDropdownField<String>(
+                          value: assignedEmpName,
+                          label: 'Assigned employee',
+                          hint: 'Select Assigned Employee',
+                          prefixIcon: Icons.person_outline,
                           items: [
                             ...filteredEmployees.map((emp) {
                               return DropdownMenuItem(
@@ -605,14 +581,28 @@ class _AddCustomerScreenState extends State<AddCustomerScreen> {
                       // Box where user can type custom worker name if "Others" selected
                       if (assignedEmpName == 'other_worker') ...[
                         const SizedBox(height: 10),
-                        TextField(
+                        TextFormField(
                           controller: customWorkerController,
+                          focusNode: customWorkerFocus,
                           autofocus: true,
+                          textCapitalization: TextCapitalization.words,
+                          textInputAction: TextInputAction.done,
+                          maxLength: 60,
+                          buildCounter: AppFormHelpers.buildCounterNearLimit,
                           decoration: const InputDecoration(
                             labelText: 'Specify Custom Worker Name *',
                             hintText: 'Enter worker name',
                             prefixIcon: Icon(Icons.badge_outlined),
                           ),
+                          validator: (v) {
+                            if (assignedEmpName == 'other_worker') {
+                              return AppValidators.personName(
+                                v,
+                                label: 'Custom worker name',
+                              );
+                            }
+                            return null;
+                          },
                         ),
                       ],
 
@@ -703,52 +693,93 @@ class _AddCustomerScreenState extends State<AddCustomerScreen> {
                       Expanded(
                         flex: 2,
                         child: FilledButton(
-                          onPressed: () {
-                            if (!(serviceFormKey.currentState?.validate() ??
-                                false)) {
-                              return;
-                            }
-                            final name = AppValidators.collapseSpaces(
-                              customNameController.text,
-                            );
-                            final price =
-                                double.tryParse(
-                                  customPriceController.text.trim().replaceAll(',', ''),
-                                ) ??
-                                0.0;
+                          onPressed: isAddingService
+                              ? null
+                              : () {
+                                  final valid =
+                                      AppFormHelpers.validateAndFocusFirstInvalid(
+                                        serviceFormKey,
+                                        [
+                                          (
+                                            node: nameFocus,
+                                            isInvalid: () =>
+                                                AppValidators.catalogName(
+                                                  customNameController.text,
+                                                  label: 'Service name',
+                                                ) !=
+                                                null,
+                                          ),
+                                          (
+                                            node: priceFocus,
+                                            isInvalid: () =>
+                                                AppValidators.moneyAmount(
+                                                  customPriceController.text,
+                                                  label: 'Service price',
+                                                ) !=
+                                                null,
+                                          ),
+                                          if (assignedEmpName == 'other_worker')
+                                            (
+                                              node: customWorkerFocus,
+                                              isInvalid: () =>
+                                                  AppValidators.personName(
+                                                    customWorkerController.text,
+                                                    label: 'Custom worker name',
+                                                  ) !=
+                                                  null,
+                                            ),
+                                        ],
+                                      );
+                                  if (!valid) return;
+                                  setDialogState(() => isAddingService = true);
+                                  final name = AppValidators.collapseSpaces(
+                                    customNameController.text,
+                                  );
+                                  final price =
+                                      double.tryParse(
+                                        customPriceController.text
+                                            .trim()
+                                            .replaceAll(',', ''),
+                                      ) ??
+                                      0.0;
 
-                            final worker =
-                                (assignedEmpName == 'other_worker' &&
-                                    customWorkerController.text.trim().isNotEmpty)
-                                ? customWorkerController.text.trim()
-                                : (assignedEmpName ?? 'Unassigned');
+                                  final worker =
+                                      (assignedEmpName == 'other_worker' &&
+                                          customWorkerController.text
+                                              .trim()
+                                              .isNotEmpty)
+                                      ? AppValidators.normalizePersonName(
+                                          customWorkerController.text,
+                                        )
+                                      : (assignedEmpName ?? 'Unassigned');
 
-                            final empRole = employees
-                                .firstWhere(
-                                  (e) => e.name == worker,
-                                  orElse: () => Employee(
-                                    name: '',
-                                    role: 'Specialist',
-                                    phone: '',
-                                  ),
-                                )
-                                .role;
+                                  final empRole = employees
+                                      .firstWhere(
+                                        (e) => e.name == worker,
+                                        orElse: () => Employee(
+                                          name: '',
+                                          role: 'Specialist',
+                                          phone: '',
+                                        ),
+                                      )
+                                      .role;
 
-                            setState(() {
-                              _selectedServices.add(
-                                ServiceItem(
-                                  id: 'srv_${DateTime.now().millisecondsSinceEpoch}',
-                                  name: name,
-                                  price: price,
-                                  assignedEmployee: worker,
-                                  employeeRole: empRole,
-                                  commissionRate: 0.40,
-                                  commissionPaid: false,
-                                ),
-                              );
-                            });
-                            Navigator.pop(dialogCtx);
-                          },
+                                  setState(() {
+                                    _servicesError = null;
+                                    _selectedServices.add(
+                                      ServiceItem(
+                                        id: 'srv_${DateTime.now().millisecondsSinceEpoch}',
+                                        name: name,
+                                        price: price,
+                                        assignedEmployee: worker,
+                                        employeeRole: empRole,
+                                        commissionRate: 0.40,
+                                        commissionPaid: false,
+                                      ),
+                                    );
+                                  });
+                                  Navigator.pop(dialogCtx);
+                                },
                           child: const Text('Add Service'),
                         ),
                       ),
@@ -764,6 +795,7 @@ class _AddCustomerScreenState extends State<AddCustomerScreen> {
   }
 
   void _saveCustomerAndServices() {
+    if (_isSaving) return;
     final isBrandOther =
         _selectedBrand == 'Other' || _selectedBrand == 'Others';
     final isModelOther =
@@ -782,6 +814,11 @@ class _AddCustomerScreenState extends State<AddCustomerScreen> {
               label: 'Home address',
             ) ==
             null &&
+        AppValidators.requiredSelection(
+              _selectedBrand,
+              message: 'Select a vehicle brand',
+            ) ==
+            null &&
         (!isBrandOther ||
             AppValidators.vehiclePart(
                   _customBrandController.text,
@@ -789,6 +826,11 @@ class _AddCustomerScreenState extends State<AddCustomerScreen> {
                   required: true,
                 ) ==
                 null) &&
+        AppValidators.requiredSelection(
+              _selectedModel,
+              message: 'Select a vehicle model',
+            ) ==
+            null &&
         (!isModelOther ||
             AppValidators.vehiclePart(
                   _customModelController.text,
@@ -823,11 +865,14 @@ class _AddCustomerScreenState extends State<AddCustomerScreen> {
     }
 
     if (_selectedServices.isEmpty) {
+      setState(() {
+        _servicesError = 'Add at least one service before saving';
+        _currentStep = 1;
+      });
       AppSnackbar.showWarning(
         context,
         'Please add at least one service before saving. Services start empty until you add them.',
       );
-      setState(() => _currentStep = 1);
       return;
     }
 
@@ -849,15 +894,20 @@ class _AddCustomerScreenState extends State<AddCustomerScreen> {
       return;
     }
 
+    setState(() {
+      _isSaving = true;
+      _servicesError = null;
+    });
+
     try {
       final finalBrand =
           isBrandOther && _customBrandController.text.trim().isNotEmpty
           ? AppValidators.collapseSpaces(_customBrandController.text)
-          : _selectedBrand;
+          : (_selectedBrand ?? '');
       final finalModel =
           isModelOther && _customModelController.text.trim().isNotEmpty
           ? AppValidators.collapseSpaces(_customModelController.text)
-          : _selectedModel;
+          : (_selectedModel ?? '');
 
       final cleanName = AppValidators.normalizePersonName(_nameController.text);
       final cleanPhone = AppValidators.normalizePhMobile(_phoneController.text);
@@ -1078,11 +1128,13 @@ class _AddCustomerScreenState extends State<AddCustomerScreen> {
                               Expanded(
                                 flex: 2,
                                 child: FilledButton(
-                                  onPressed: () {
-                                    if (_validateCustomerStepAndFocus()) {
-                                      _saveCustomerAndServices();
-                                    }
-                                  },
+                                  onPressed: _isSaving
+                                      ? null
+                                      : () {
+                                          if (_validateCustomerStepAndFocus()) {
+                                            _saveCustomerAndServices();
+                                          }
+                                        },
                                   child: const Text('Save'),
                                 ),
                               ),
@@ -1133,7 +1185,9 @@ class _AddCustomerScreenState extends State<AddCustomerScreen> {
                             Expanded(
                               flex: 2,
                               child: FilledButton(
-                                onPressed: _saveCustomerAndServices,
+                                onPressed: _isSaving
+                                    ? null
+                                    : _saveCustomerAndServices,
                                 child: const Text('Save booking'),
                               ),
                             ),
@@ -1163,6 +1217,7 @@ class _AddCustomerScreenState extends State<AddCustomerScreen> {
         keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
         padding: const EdgeInsets.all(AppSpacing.xl),
         children: [
+          const FormRequiredLegend(),
           AppCard(
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
@@ -1175,6 +1230,8 @@ class _AddCustomerScreenState extends State<AddCustomerScreen> {
                   textCapitalization: TextCapitalization.words,
                   textInputAction: TextInputAction.next,
                   autofillHints: const [AutofillHints.name],
+                  maxLength: 60,
+                  buildCounter: AppFormHelpers.buildCounterNearLimit,
                   decoration: const InputDecoration(
                     labelText: 'Customer full name *',
                     hintText: 'e.g. Ashuri Alonzo',
@@ -1210,10 +1267,10 @@ class _AddCustomerScreenState extends State<AddCustomerScreen> {
                   textInputAction: TextInputAction.next,
                   autofillHints: const [AutofillHints.fullStreetAddress],
                   maxLength: 200,
+                  buildCounter: AppFormHelpers.buildCounterNearLimit,
                   decoration: const InputDecoration(
-                    labelText: 'Home address',
+                    labelText: 'Home address (Optional)',
                     hintText: 'Enter home address',
-                    counterText: '',
                     prefixIcon: Icon(Icons.home_outlined),
                   ),
                   validator: (val) => AppValidators.optionalText(
@@ -1234,18 +1291,17 @@ class _AddCustomerScreenState extends State<AddCustomerScreen> {
                 Text('Vehicle details', style: theme.textTheme.titleMedium),
                 const SizedBox(height: AppSpacing.md),
                 Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     Expanded(
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
-                          DropdownButtonFormField<String>(
-                            initialValue: _selectedBrand,
-                            isExpanded: true,
-                            decoration: const InputDecoration(
-                              labelText: 'Brand',
-                              prefixIcon: Icon(Icons.directions_car_outlined),
-                            ),
+                          AppDropdownField<String>(
+                            value: _selectedBrand,
+                            hint: 'Select brand',
+                            label: 'Brand *',
+                            prefixIcon: Icons.directions_car_outlined,
                             items: _brands
                                 .map(
                                   (b) => DropdownMenuItem(
@@ -1255,6 +1311,10 @@ class _AddCustomerScreenState extends State<AddCustomerScreen> {
                                 )
                                 .toList(),
                             onChanged: _onBrandChanged,
+                            validator: (val) => AppValidators.requiredSelection(
+                              val,
+                              message: 'Select a vehicle brand',
+                            ),
                           ),
                           if (_selectedBrand == 'Other' ||
                               _selectedBrand == 'Others') ...[
@@ -1263,6 +1323,8 @@ class _AddCustomerScreenState extends State<AddCustomerScreen> {
                               controller: _customBrandController,
                               focusNode: _customBrandFocusNode,
                               autofocus: true,
+                              maxLength: 40,
+                              buildCounter: AppFormHelpers.buildCounterNearLimit,
                               textCapitalization: TextCapitalization.words,
                               textInputAction: TextInputAction.next,
                               decoration: const InputDecoration(
@@ -1284,27 +1346,39 @@ class _AddCustomerScreenState extends State<AddCustomerScreen> {
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
-                          DropdownButtonFormField<String>(
-                            initialValue: currentModels.contains(_selectedModel)
-                                ? _selectedModel
-                                : currentModels.first,
-                            isExpanded: true,
-                            decoration: const InputDecoration(
-                              labelText: 'Model',
+                          AppDropdownField<String>(
+                            key: ValueKey('model_$_selectedBrand'),
+                            value: _selectedBrand == null
+                                ? null
+                                : (currentModels.contains(_selectedModel)
+                                      ? _selectedModel
+                                      : null),
+                            hint: 'Select model',
+                            label: 'Model *',
+                            prefixIcon: Icons.directions_car_filled_outlined,
+                            enabled: _selectedBrand != null,
+                            disabledHelperText: 'Choose a brand first',
+                            items: _selectedBrand == null
+                                ? const []
+                                : currentModels
+                                      .map(
+                                        (m) => DropdownMenuItem(
+                                          value: m,
+                                          child: Text(m),
+                                        ),
+                                      )
+                                      .toList(),
+                            onChanged: _selectedBrand == null
+                                ? null
+                                : (val) {
+                                    if (val != null) {
+                                      setState(() => _selectedModel = val);
+                                    }
+                                  },
+                            validator: (val) => AppValidators.requiredSelection(
+                              val,
+                              message: 'Select a vehicle model',
                             ),
-                            items: currentModels
-                                .map(
-                                  (m) => DropdownMenuItem(
-                                    value: m,
-                                    child: Text(m),
-                                  ),
-                                )
-                                .toList(),
-                            onChanged: (val) {
-                              if (val != null) {
-                                setState(() => _selectedModel = val);
-                              }
-                            },
                           ),
                           if (_selectedModel == 'Other' ||
                               _selectedModel == 'Others') ...[
@@ -1313,6 +1387,8 @@ class _AddCustomerScreenState extends State<AddCustomerScreen> {
                               controller: _customModelController,
                               focusNode: _customModelFocusNode,
                               autofocus: true,
+                              maxLength: 40,
+                              buildCounter: AppFormHelpers.buildCounterNearLimit,
                               textCapitalization: TextCapitalization.words,
                               textInputAction: TextInputAction.next,
                               decoration: const InputDecoration(
@@ -1342,9 +1418,9 @@ class _AddCustomerScreenState extends State<AddCustomerScreen> {
                         textInputAction: TextInputAction.next,
                         inputFormatters: AppFormatters.uppercasePlate(),
                         decoration: const InputDecoration(
-                          labelText: 'Plate number',
+                          labelText: 'Plate number (Optional)',
                           hintText: 'e.g. ABC 1234',
-                          helperText: 'Optional · ABC 1234, 123 ABC, or 1234 AB',
+                          helperText: 'ABC 1234, 123 ABC, or 1234 AB',
                         ),
                         validator: AppValidators.phPlate,
                       ),
@@ -1354,12 +1430,13 @@ class _AddCustomerScreenState extends State<AddCustomerScreen> {
                       child: TextFormField(
                         controller: _colorController,
                         focusNode: _colorFocusNode,
+                        maxLength: 40,
+                        buildCounter: AppFormHelpers.buildCounterNearLimit,
                         textCapitalization: TextCapitalization.words,
                         textInputAction: TextInputAction.next,
                         decoration: const InputDecoration(
-                          labelText: 'Color',
+                          labelText: 'Color (Optional)',
                           hintText: 'e.g. Black',
-                          helperText: 'Optional',
                         ),
                         validator: (val) => AppValidators.vehiclePart(
                           val,
@@ -1381,9 +1458,10 @@ class _AddCustomerScreenState extends State<AddCustomerScreen> {
               focusNode: _notesFocusNode,
               maxLines: 2,
               maxLength: 500,
+              buildCounter: AppFormHelpers.buildCounterNearLimit,
               textInputAction: TextInputAction.done,
               decoration: const InputDecoration(
-                labelText: 'Special notes / Remarks',
+                labelText: 'Special notes / Remarks (Optional)',
                 hintText: 'Any specific instructions or customer notes...',
               ),
               validator: (val) => AppValidators.optionalText(
@@ -1420,7 +1498,9 @@ class _AddCustomerScreenState extends State<AddCustomerScreen> {
           'Choose services and assign your crew.',
           style: theme.textTheme.bodySmall,
         ),
-        const SizedBox(height: AppSpacing.lg),
+        const SizedBox(height: AppSpacing.sm),
+        const FormRequiredLegend(),
+        const SizedBox(height: AppSpacing.xs),
 
         // List of Selected Services
         AppCard(
@@ -1518,6 +1598,17 @@ class _AddCustomerScreenState extends State<AddCustomerScreen> {
               ),
         ),
         const SizedBox(height: AppSpacing.md),
+        if (_servicesError != null) ...[
+          Padding(
+            padding: const EdgeInsets.only(bottom: AppSpacing.sm),
+            child: Text(
+              _servicesError!,
+              style: theme.textTheme.bodySmall?.copyWith(
+                color: AppColors.danger,
+              ),
+            ),
+          ),
+        ],
         FilledButton.icon(
           onPressed: _openAddServiceDialog,
           icon: const Icon(Icons.add, size: 18),
@@ -1555,7 +1646,7 @@ class _AddCustomerScreenState extends State<AddCustomerScreen> {
                   Expanded(
                     flex: 4,
                     child: Text(
-                      'Input Downpayment',
+                      'Downpayment (Optional)',
                       style: theme.textTheme.titleSmall,
                     ),
                   ),
@@ -1574,6 +1665,7 @@ class _AddCustomerScreenState extends State<AddCustomerScreen> {
                       ),
                       decoration: const InputDecoration(
                         prefixText: '₱ ',
+                        hintText: '0.00',
                         contentPadding: EdgeInsets.symmetric(
                           horizontal: AppSpacing.md,
                           vertical: 10,
@@ -1583,6 +1675,7 @@ class _AddCustomerScreenState extends State<AddCustomerScreen> {
                         v,
                         label: 'Downpayment',
                         allowZero: true,
+                        allowEmpty: true,
                         maxAllowed: totalDue,
                         maxErrorMessage:
                             'Cannot exceed total due (₱${totalDue.toCurrency()})',

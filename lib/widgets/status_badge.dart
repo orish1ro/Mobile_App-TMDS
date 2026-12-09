@@ -11,6 +11,7 @@ class StatusBadge extends StatelessWidget {
     Color bg;
     Color fg;
 
+    String displayStatus = status;
     switch (status.trim().toLowerCase()) {
       case 'in-progress':
       case 'in progress':
@@ -18,6 +19,7 @@ class StatusBadge extends StatelessWidget {
       case 'working':
         bg = AppColors.statusInProgressBg;
         fg = AppColors.statusInProgressText;
+        displayStatus = 'Working';
         break;
       case 'pending':
         bg = AppColors.infoBg;
@@ -58,10 +60,12 @@ class StatusBadge extends StatelessWidget {
         border: Border.all(color: fg.withValues(alpha: 0.18), width: 0.8),
       ),
       child: Text(
-        status,
+        displayStatus,
+        maxLines: 1,
+        overflow: TextOverflow.ellipsis,
         style: TextStyle(
           color: fg,
-          fontSize: 11,
+          fontSize: 13,
           fontWeight: FontWeight.w700,
           letterSpacing: 0.2,
         ),

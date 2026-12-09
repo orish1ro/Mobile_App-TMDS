@@ -3,16 +3,19 @@ import 'package:flutter/material.dart';
 
 import '../../core/theme/app_colors.dart';
 import '../../core/utils/validators.dart';
+import '../../models/user_profile.dart';
 import '../../services/app_data.dart';
 import '../../widgets/app_card.dart';
 import '../../widgets/app_dialogs.dart';
-import '../../widgets/app_drawer.dart';
+import '../../widgets/app_dropdown_field.dart';
 import '../../widgets/app_filter_chips.dart';
 import '../../widgets/app_search_bar.dart';
 import '../../widgets/app_snackbar.dart';
 import '../../widgets/empty_state.dart';
+import '../../widgets/form_helpers.dart';
 import '../../widgets/money_text.dart';
 import '../../widgets/page_container.dart';
+import '../../widgets/status_badge.dart';
 
 class AddServiceScreen extends StatefulWidget {
   const AddServiceScreen({super.key});
@@ -58,35 +61,49 @@ class _AddServiceScreenState extends State<AddServiceScreen> {
   Widget build(BuildContext context) {
     final isWide = MediaQuery.sizeOf(context).width >= 900;
     final theme = Theme.of(context);
-    return Scaffold(
-      backgroundColor: AppColors.background,
-      drawer: isWide ? null : const TmdsDrawer(currentRoute: 'Add Service'),
-      appBar: AppBar(
-        automaticallyImplyLeading: !isWide,
-        leading: isWide
-            ? null
-            : Builder(
-                builder: (context) => IconButton(
-                  icon: const Icon(Icons.menu, color: AppColors.inkWarm),
-                  tooltip: 'Open menu',
-                  onPressed: () => Scaffold.of(context).openDrawer(),
+    return ListenableBuilder(
+      listenable: AppData.instance,
+      builder: (context, _) {
+        final canEditServices = AppData.instance.canEdit(AppModuleKey.services);
+        return Scaffold(
+          backgroundColor: AppColors.background,
+          appBar: AppBar(
+            automaticallyImplyLeading: false,
+            leading: (!isWide && Navigator.canPop(context))
+                ? IconButton(
+                    icon: const Icon(
+                      Icons.arrow_back,
+                      color: AppColors.inkWarm,
+                    ),
+                    tooltip: 'Back',
+                    onPressed: () => Navigator.pop(context),
+                  )
+                : null,
+            title: Text('Add Service', style: theme.textTheme.titleLarge),
+            actions: [
+              if (!canEditServices)
+                const Padding(
+                  padding: EdgeInsets.only(right: AppSpacing.md),
+                  child: StatusBadge('View only'),
                 ),
-              ),
-        title: Text('Add Service', style: theme.textTheme.titleLarge),
-      ),
-      floatingActionButton: FloatingActionButton.extended(
-        onPressed: () => _showServiceDialog(context),
-        backgroundColor: AppColors.burgundy,
-        icon: const Icon(Icons.add, color: Colors.white),
-        label: Text(
-          'Add service',
-          style: theme.textTheme.labelLarge?.copyWith(color: Colors.white),
-        ),
-      ),
-      body: ListenableBuilder(
-        listenable: AppData.instance,
-        builder: (context, _) {
-          final allServices = AppData.instance.masterServices;
+            ],
+          ),
+          floatingActionButton: canEditServices
+              ? FloatingActionButton.extended(
+                  onPressed: () => _showServiceDialog(context),
+                  backgroundColor: AppColors.burgundy,
+                  icon: const Icon(Icons.add, color: Colors.white),
+                  label: Text(
+                    'Add service',
+                    style: theme.textTheme.labelLarge?.copyWith(
+                      color: Colors.white,
+                    ),
+                  ),
+                )
+              : null,
+          body: Builder(
+            builder: (context) {
+              final allServices = AppData.instance.masterServices;
           final query = _searchController.text.trim().toLowerCase();
 
           final filteredServices = allServices.where((service) {
@@ -110,9 +127,9 @@ class _AddServiceScreenState extends State<AddServiceScreen> {
               children: [
                 Padding(
                   padding: const EdgeInsets.fromLTRB(
-                    AppSpacing.xl,
-                    AppSpacing.md,
-                    AppSpacing.xl,
+                    AppSpacing.pagePad,
+                    AppSpacing.sm,
+                    AppSpacing.pagePad,
                     AppSpacing.xs,
                   ),
                   child: Column(
@@ -133,9 +150,9 @@ class _AddServiceScreenState extends State<AddServiceScreen> {
                 // Search Bar
                 Padding(
                   padding: const EdgeInsets.fromLTRB(
-                    AppSpacing.xl,
-                    AppSpacing.md,
-                    AppSpacing.xl,
+                    AppSpacing.pagePad,
+                    AppSpacing.sm,
+                    AppSpacing.pagePad,
                     AppSpacing.sm,
                   ),
                   child: AppSearchBar(
@@ -147,7 +164,9 @@ class _AddServiceScreenState extends State<AddServiceScreen> {
 
                 // Category Filter Chips
                 AppFilterChips<String>(
-                  padding: const EdgeInsets.symmetric(horizontal: AppSpacing.xl),
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: AppSpacing.pagePad,
+                  ),
                   selected: _selectedCategoryFilter,
                   onSelected: (cat) =>
                       setState(() => _selectedCategoryFilter = cat),
@@ -166,16 +185,24 @@ class _AddServiceScreenState extends State<AddServiceScreen> {
                             ? 'No services found'
                             : 'No services matching "$query"',
                         hint: 'Add a service to your master catalog to use it in bookings.',
-                        action: FilledButton.icon(
-                          onPressed: () => _showServiceDialog(context),
-                          icon: const Icon(Icons.add, size: 18),
-                          label: const Text('Add Service Now'),
-                        ),
+                        action: canEditServices
+                            ? FilledButton.icon(
+                                onPressed: () => _showServiceDialog(context),
+                                icon: const Icon(Icons.add, size: 18),
+                                label: const Text('Add Service Now'),
+                              )
+                            : null,
                       )
                     : ListView.separated(
-                        padding: const EdgeInsets.fromLTRB(16, 8, 16, 96),
+                        padding: const EdgeInsets.fromLTRB(
+                          AppSpacing.pagePad,
+                          AppSpacing.sm,
+                          AppSpacing.pagePad,
+                          96,
+                        ),
                         itemCount: filteredServices.length,
-                        separatorBuilder: (_, _) => const SizedBox(height: 12),
+                        separatorBuilder: (_, _) =>
+                            const SizedBox(height: AppSpacing.sm),
                         itemBuilder: (context, index) {
                           final service = filteredServices[index];
                           final tint = _getCategoryTint(service.category);
@@ -183,8 +210,15 @@ class _AddServiceScreenState extends State<AddServiceScreen> {
                             service: service,
                             categoryBg: tint.bg,
                             categoryFg: tint.fg,
-                            onTap: () => _showServiceDialog(context, service: service),
-                            onDelete: () => _confirmDelete(context, service),
+                            onTap: canEditServices
+                                ? () => _showServiceDialog(
+                                    context,
+                                    service: service,
+                                  )
+                                : null,
+                            onDelete: canEditServices
+                                ? () => _confirmDelete(context, service)
+                                : null,
                           );
                         },
                       ),
@@ -194,6 +228,8 @@ class _AddServiceScreenState extends State<AddServiceScreen> {
           );
         },
       ),
+    );
+      },
     );
   }
 
@@ -208,8 +244,13 @@ class _AddServiceScreenState extends State<AddServiceScreen> {
     );
 
     // If editing a service whose category is not in standard list, set to 'Other'
-    String selectedCategory = 'Car Detailer';
+    String? selectedCategory;
     final customCategoryController = TextEditingController();
+    final nameFocus = FocusNode();
+    final priceFocus = FocusNode();
+    final customCategoryFocus = FocusNode();
+    final descFocus = FocusNode();
+    bool isSaving = false;
 
     if (service != null) {
       if (_categories.sublist(0, 4).contains(service.category)) {
@@ -218,6 +259,13 @@ class _AddServiceScreenState extends State<AddServiceScreen> {
         selectedCategory = 'Other';
         customCategoryController.text = service.category;
       }
+    }
+
+    String resolvedCategory() {
+      if (selectedCategory == 'Other') {
+        return AppValidators.collapseSpaces(customCategoryController.text);
+      }
+      return selectedCategory ?? '';
     }
 
     final formKey = GlobalKey<FormState>();
@@ -259,6 +307,7 @@ class _AddServiceScreenState extends State<AddServiceScreen> {
                     mainAxisSize: MainAxisSize.min,
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
+                      const FormRequiredLegend(),
                       // Service Name
                       Text(
                         'Service Name *',
@@ -270,13 +319,25 @@ class _AddServiceScreenState extends State<AddServiceScreen> {
                       const SizedBox(height: 6),
                       TextFormField(
                         controller: nameController,
+                        focusNode: nameFocus,
                         decoration: _inputDecoration('e.g. Ceramic Tint, Interior Shampoo'),
                         textCapitalization: TextCapitalization.words,
                         textInputAction: TextInputAction.next,
                         maxLength: 80,
-                        buildCounter: (_, {required currentLength, required isFocused, maxLength}) => null,
+                        buildCounter: AppFormHelpers.buildCounterNearLimit,
                         validator: (v) =>
-                            AppValidators.catalogName(v, label: 'Service name'),
+                            AppValidators.uniqueMasterServiceName(
+                              v,
+                              resolvedCategory(),
+                              AppData.instance.masterServices.map(
+                                (ms) => (
+                                  id: ms.id,
+                                  name: ms.name,
+                                  category: ms.category,
+                                ),
+                              ),
+                              excludeId: service?.id,
+                            ),
                       ),
                       const SizedBox(height: 14),
 
@@ -291,6 +352,7 @@ class _AddServiceScreenState extends State<AddServiceScreen> {
                       const SizedBox(height: 6),
                       TextFormField(
                         controller: priceController,
+                        focusNode: priceFocus,
                         decoration: _inputDecoration('0.00', prefixText: '₱ '),
                         keyboardType: const TextInputType.numberWithOptions(
                           decimal: true,
@@ -311,9 +373,11 @@ class _AddServiceScreenState extends State<AddServiceScreen> {
                         ),
                       ),
                       const SizedBox(height: 6),
-                      DropdownButtonFormField<String>(
-                        initialValue: selectedCategory,
-                        decoration: _inputDecoration('Select category'),
+                      AppDropdownField<String>(
+                        value: selectedCategory,
+                        hint: 'Select category',
+                        prefixIcon: Icons.category_outlined,
+                        sheetTitle: 'Category',
                         items: _categories
                             .map(
                               (c) => DropdownMenuItem(value: c, child: Text(c)),
@@ -324,6 +388,10 @@ class _AddServiceScreenState extends State<AddServiceScreen> {
                             setDialogState(() => selectedCategory = v);
                           }
                         },
+                        validator: (v) => AppValidators.requiredSelection(
+                          v,
+                          message: 'Select a category',
+                        ),
                       ),
 
                       // Box where user can type custom category when "Other" is clicked
@@ -339,12 +407,13 @@ class _AddServiceScreenState extends State<AddServiceScreen> {
                         const SizedBox(height: 6),
                         TextFormField(
                           controller: customCategoryController,
+                          focusNode: customCategoryFocus,
                           autofocus: true,
                           decoration: _inputDecoration('Enter custom category name (e.g. Tinting)'),
                           textCapitalization: TextCapitalization.words,
                           textInputAction: TextInputAction.next,
                           maxLength: 60,
-                          buildCounter: (_, {required currentLength, required isFocused, maxLength}) => null,
+                          buildCounter: AppFormHelpers.buildCounterNearLimit,
                           validator: (v) {
                             if (selectedCategory == 'Other') {
                               return AppValidators.catalogName(
@@ -370,9 +439,11 @@ class _AddServiceScreenState extends State<AddServiceScreen> {
                       const SizedBox(height: 6),
                       TextFormField(
                         controller: descController,
+                        focusNode: descFocus,
                         decoration: _inputDecoration('Scope of work, warranty, details...'),
                         maxLines: 3,
                         maxLength: 200,
+                        buildCounter: AppFormHelpers.buildCounterNearLimit,
                         textCapitalization: TextCapitalization.sentences,
                         textInputAction: TextInputAction.done,
                         validator: (v) => AppValidators.optionalText(
@@ -387,56 +458,117 @@ class _AddServiceScreenState extends State<AddServiceScreen> {
               ),
               actions: [
                 TextButton(
-                  onPressed: () => Navigator.of(ctx).pop(),
+                  onPressed: isSaving ? null : () => Navigator.of(ctx).pop(),
                   child: const Text(
                     'Cancel',
                     style: TextStyle(color: AppColors.muted),
                   ),
                 ),
                 FilledButton(
-                  onPressed: () {
-                    try {
-                      if (!formKey.currentState!.validate()) return;
+                  onPressed: isSaving
+                      ? null
+                      : () {
+                          try {
+                            final valid =
+                                AppFormHelpers.validateAndFocusFirstInvalid(
+                                  formKey,
+                                  [
+                                    (
+                                      node: nameFocus,
+                                      isInvalid: () =>
+                                          AppValidators.uniqueMasterServiceName(
+                                            nameController.text,
+                                            resolvedCategory(),
+                                            AppData.instance.masterServices.map(
+                                              (ms) => (
+                                                id: ms.id,
+                                                name: ms.name,
+                                                category: ms.category,
+                                              ),
+                                            ),
+                                            excludeId: service?.id,
+                                          ) !=
+                                          null,
+                                    ),
+                                    (
+                                      node: priceFocus,
+                                      isInvalid: () =>
+                                          AppValidators.moneyAmount(
+                                            priceController.text,
+                                            label: 'Price',
+                                          ) !=
+                                          null,
+                                    ),
+                                    if (selectedCategory == 'Other')
+                                      (
+                                        node: customCategoryFocus,
+                                        isInvalid: () =>
+                                            AppValidators.catalogName(
+                                              customCategoryController.text,
+                                              label: 'Category name',
+                                            ) !=
+                                            null,
+                                      ),
+                                    (
+                                      node: descFocus,
+                                      isInvalid: () =>
+                                          AppValidators.optionalText(
+                                            descController.text,
+                                            maxLength: 200,
+                                            label: 'Description',
+                                          ) !=
+                                          null,
+                                    ),
+                                  ],
+                                );
+                            if (!valid) return;
 
-                      final price = double.parse(
-                        priceController.text.trim().replaceAll(',', ''),
-                      );
+                            setDialogState(() => isSaving = true);
 
-                      final finalCategory = (selectedCategory == 'Other' &&
-                              customCategoryController.text.trim().isNotEmpty)
-                          ? AppValidators.collapseSpaces(
-                              customCategoryController.text,
-                            )
-                          : selectedCategory;
+                            final price = double.parse(
+                              priceController.text.trim().replaceAll(',', ''),
+                            );
 
-                      final newService = MasterService(
-                        id: service?.id ??
-                            'ms_${DateTime.now().millisecondsSinceEpoch}',
-                        name: AppValidators.collapseSpaces(nameController.text),
-                        defaultPrice: price,
-                        category: finalCategory,
-                        description: descController.text.trim(),
-                      );
+                            final finalCategory = (selectedCategory == 'Other' &&
+                                    customCategoryController.text
+                                        .trim()
+                                        .isNotEmpty)
+                                ? AppValidators.collapseSpaces(
+                                    customCategoryController.text,
+                                  )
+                                : (selectedCategory ?? '');
 
-                      if (isEditing) {
-                        AppData.instance.updateMasterService(newService);
-                      } else {
-                        AppData.instance.addMasterService(newService);
-                      }
+                            final newService = MasterService(
+                              id: service?.id ??
+                                  'ms_${DateTime.now().millisecondsSinceEpoch}',
+                              name: AppValidators.collapseSpaces(
+                                nameController.text,
+                              ),
+                              defaultPrice: price,
+                              category: finalCategory,
+                              description: descController.text.trim(),
+                            );
 
-                      AppSnackbar.showSuccess(
-                        context,
-                        'Service "${newService.name}" saved.',
-                      );
+                            if (isEditing) {
+                              AppData.instance.updateMasterService(newService);
+                            } else {
+                              AppData.instance.addMasterService(newService);
+                            }
 
-                      Navigator.of(ctx).pop();
-                    } catch (e) {
-                      AppSnackbar.showError(
-                        context,
-                        'Error saving service: ${e.toString()}',
-                      );
-                    }
-                  },
+                            AppSnackbar.showSuccess(
+                              context,
+                              'Service "${newService.name}" saved.',
+                            );
+
+                            Navigator.of(ctx).pop();
+                          } catch (e) {
+                            setDialogState(() => isSaving = false);
+                            AppSnackbar.showError(
+                              context,
+                              'Error saving service: ${e.toString()}',
+                            );
+                          }
+                        },
                   child: Text(isEditing ? 'Save changes' : 'Add service'),
                 ),
               ],
@@ -509,15 +641,17 @@ class _ServiceCard extends StatelessWidget {
   final MasterService service;
   final Color categoryBg;
   final Color categoryFg;
-  final VoidCallback onTap;
-  final VoidCallback onDelete;
+  final VoidCallback? onTap;
+  final VoidCallback? onDelete;
 
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     return Dismissible(
       key: ValueKey(service.id),
-      direction: DismissDirection.endToStart,
+      direction: onDelete != null
+          ? DismissDirection.endToStart
+          : DismissDirection.none,
       background: Container(
         alignment: Alignment.centerRight,
         padding: const EdgeInsets.only(right: 20),
@@ -528,7 +662,7 @@ class _ServiceCard extends StatelessWidget {
         child: const Icon(Icons.delete_outline, color: Colors.white),
       ),
       confirmDismiss: (_) async {
-        onDelete();
+        onDelete?.call();
         return false; // dialog handles the actual deletion
       },
       child: AppCard(
@@ -597,9 +731,9 @@ class _ServiceCard extends StatelessWidget {
                 ),
                 onSelected: (value) {
                   if (value == 'edit') {
-                    onTap();
+                    onTap?.call();
                   } else if (value == 'delete') {
-                    onDelete();
+                    onDelete?.call();
                   }
                 },
                 itemBuilder: (_) => const [

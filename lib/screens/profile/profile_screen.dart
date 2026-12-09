@@ -7,6 +7,7 @@ import '../../services/app_data.dart';
 import '../../widgets/app_card.dart';
 import '../../widgets/app_dialogs.dart';
 import '../../widgets/app_snackbar.dart';
+import '../../widgets/form_helpers.dart';
 import '../../widgets/page_container.dart';
 import '../auth/login_screen.dart';
 
@@ -20,74 +21,112 @@ class ProfileScreen extends StatefulWidget {
 }
 
 class _ProfileScreenState extends State<ProfileScreen> {
-  String _adminName = 'Administrator';
-  String _adminEmail = 'admin@tmds.com';
-  String _adminPhone = '0917 888 0000';
+  String? _editedName;
+  String? _editedEmail;
+  String _editedPhone = '';
+
+  String get _adminName {
+    if (_editedName != null) return _editedName!;
+    final p = AppData.instance.currentProfile;
+    if (p != null && p.displayName.isNotEmpty) return p.displayName;
+    final user = Supabase.instance.client.auth.currentUser;
+    return user?.userMetadata?['full_name']?.toString() ??
+        user?.email?.split('@').first ??
+        'User';
+  }
+
+  String get _adminEmail {
+    if (_editedEmail != null) return _editedEmail!;
+    final p = AppData.instance.currentProfile;
+    if (p != null && p.email.isNotEmpty) return p.email;
+    return Supabase.instance.client.auth.currentUser?.email ?? '';
+  }
+
+  String get _adminPhone => _editedPhone;
+
+  set _adminName(String val) => _editedName = val;
+  set _adminEmail(String val) => _editedEmail = val;
+  set _adminPhone(String val) => _editedPhone = val;
 
   void _showEditProfileDialog() {
     final nameController = TextEditingController(text: _adminName);
     final emailController = TextEditingController(text: _adminEmail);
     final phoneController = TextEditingController(text: _adminPhone);
+    final nameFocus = FocusNode();
+    final emailFocus = FocusNode();
+    final phoneFocus = FocusNode();
     final formKey = GlobalKey<FormState>();
+    bool isSaving = false;
 
     showAppDialog<void>(
       context: context,
       title: 'Edit profile',
       icon: Icons.edit_outlined,
-      content: (ctx) => Form(
-        key: formKey,
-        autovalidateMode: AutovalidateMode.onUserInteraction,
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            TextFormField(
-              controller: nameController,
-              textCapitalization: TextCapitalization.words,
-              textInputAction: TextInputAction.next,
-              autofillHints: const [AutofillHints.name],
-              decoration: const InputDecoration(
-                labelText: 'Full Name *',
-                prefixIcon: Icon(Icons.person_outline),
+      content: (ctx) => StatefulBuilder(
+        builder: (ctx, setModalState) => Form(
+          key: formKey,
+          autovalidateMode: AutovalidateMode.onUserInteraction,
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              const FormRequiredLegend(),
+              TextFormField(
+                controller: nameController,
+                focusNode: nameFocus,
+                textCapitalization: TextCapitalization.words,
+                textInputAction: TextInputAction.next,
+                autofillHints: const [AutofillHints.name],
+                maxLength: 60,
+                buildCounter: AppFormHelpers.buildCounterNearLimit,
+                decoration: const InputDecoration(
+                  labelText: 'Full Name *',
+                  prefixIcon: Icon(Icons.person_outline),
+                ),
+                validator: (v) =>
+                    AppValidators.personName(v, label: 'Full Name'),
               ),
-              validator: (v) =>
-                  AppValidators.personName(v, label: 'Full Name'),
-            ),
-            const SizedBox(height: AppSpacing.md),
-            TextFormField(
-              controller: emailController,
-              keyboardType: TextInputType.emailAddress,
-              textInputAction: TextInputAction.next,
-              autofillHints: const [AutofillHints.email],
-              decoration: const InputDecoration(
-                labelText: 'Email Address *',
-                prefixIcon: Icon(Icons.email_outlined),
+              const SizedBox(height: AppSpacing.md),
+              TextFormField(
+                controller: emailController,
+                focusNode: emailFocus,
+                keyboardType: TextInputType.emailAddress,
+                textInputAction: TextInputAction.next,
+                autofillHints: const [AutofillHints.email],
+                decoration: const InputDecoration(
+                  labelText: 'Email Address *',
+                  prefixIcon: Icon(Icons.email_outlined),
+                ),
+                validator: AppValidators.email,
               ),
-              validator: AppValidators.email,
-            ),
-            const SizedBox(height: AppSpacing.md),
-            TextFormField(
-              controller: phoneController,
-              keyboardType: TextInputType.phone,
-              textInputAction: TextInputAction.done,
-              autofillHints: const [AutofillHints.telephoneNumber],
-              inputFormatters: AppFormatters.phMobile(),
-              decoration: const InputDecoration(
-                labelText: 'Phone Number (Optional)',
-                helperText: 'Format: 0912 345 6789 (or clear)',
-                prefixIcon: Icon(Icons.phone_outlined),
+              const SizedBox(height: AppSpacing.md),
+              TextFormField(
+                controller: phoneController,
+                focusNode: phoneFocus,
+                keyboardType: TextInputType.phone,
+                textInputAction: TextInputAction.done,
+                autofillHints: const [AutofillHints.telephoneNumber],
+                inputFormatters: AppFormatters.phMobile(),
+                decoration: const InputDecoration(
+                  labelText: 'Phone Number (Optional)',
+                  helperText: 'Format: 0912 345 6789 (or clear)',
+                  prefixIcon: Icon(Icons.phone_outlined),
+                ),
+                validator: (v) => AppValidators.phMobile(
+                  v,
+                  required: false,
+                  optionalHint: ' (or clear to leave blank)',
+                ),
               ),
-              validator: (v) => AppValidators.phMobile(
-                v,
-                required: false,
-                optionalHint: ' (or clear to leave blank)',
-              ),
-            ),
-          ],
+            ],
+          ),
         ),
       ),
       actions: [
         TextButton(
-          onPressed: () => Navigator.pop(context),
+          onPressed: () {
+            if (!isSaving) Navigator.pop(context);
+          },
           child: const Text(
             'Cancel',
             style: TextStyle(color: AppColors.mutedWarm),
@@ -95,7 +134,37 @@ class _ProfileScreenState extends State<ProfileScreen> {
         ),
         FilledButton(
           onPressed: () {
-            if (!formKey.currentState!.validate()) return;
+            if (isSaving) return;
+            final valid = AppFormHelpers.validateAndFocusFirstInvalid(
+              formKey,
+              [
+                (
+                  node: nameFocus,
+                  isInvalid: () =>
+                      AppValidators.personName(
+                        nameController.text,
+                        label: 'Full Name',
+                      ) !=
+                      null,
+                ),
+                (
+                  node: emailFocus,
+                  isInvalid: () =>
+                      AppValidators.email(emailController.text) != null,
+                ),
+                (
+                  node: phoneFocus,
+                  isInvalid: () =>
+                      AppValidators.phMobile(
+                        phoneController.text,
+                        required: false,
+                      ) !=
+                      null,
+                ),
+              ],
+            );
+            if (!valid) return;
+            isSaving = true;
             setState(() {
               _adminName =
                   AppValidators.normalizePersonName(nameController.text);
@@ -108,7 +177,10 @@ class _ProfileScreenState extends State<ProfileScreen> {
                   : AppValidators.formatPhMobileDisplay(phoneNorm);
             });
             Navigator.pop(context);
-            AppSnackbar.showSuccess(context, 'Profile updated successfully.');
+            AppSnackbar.showSuccess(
+              context,
+              'Profile updated successfully.',
+            );
           },
           child: const Text('Save'),
         ),
@@ -142,77 +214,87 @@ class _ProfileScreenState extends State<ProfileScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    final body = PageContainer(
-      maxWidth: 600,
-      child: ListView(
-        padding: const EdgeInsets.all(AppSpacing.xl),
-      children: [
-        AppCard(
-          padding: const EdgeInsets.all(22),
-          child: Column(
+    return ListenableBuilder(
+      listenable: AppData.instance,
+      builder: (context, _) {
+        final theme = Theme.of(context);
+        final roleLabel =
+            AppData.instance.currentProfile?.role.label ?? 'Staff';
+        final body = PageContainer(
+          maxWidth: 600,
+          child: ListView(
+            padding: const EdgeInsets.all(AppSpacing.pagePad),
             children: [
-              const CircleAvatar(
-                radius: 42,
-                backgroundColor: AppColors.softBurgundy,
-                child: Icon(
-                  Icons.person,
-                  size: 42,
-                  color: AppColors.burgundy,
+              AppCard(
+                padding: const EdgeInsets.all(AppSpacing.lg),
+                child: Column(
+                  children: [
+                    const CircleAvatar(
+                      radius: 36,
+                      backgroundColor: AppColors.softBurgundy,
+                      child: Icon(
+                        Icons.person,
+                        size: 36,
+                        color: AppColors.burgundy,
+                      ),
+                    ),
+                    const SizedBox(height: AppSpacing.md),
+                    Text(
+                      _adminName,
+                      style: theme.textTheme.titleLarge,
+                    ),
+                    if (_adminEmail.isNotEmpty) ...[
+                      const SizedBox(height: 2),
+                      Text(
+                        _adminEmail,
+                        style: theme.textTheme.bodySmall,
+                      ),
+                    ],
+                    if (_adminPhone.isNotEmpty) ...[
+                      const SizedBox(height: 2),
+                      Text(
+                        _adminPhone,
+                        style: theme.textTheme.bodySmall,
+                      ),
+                    ],
+                    const SizedBox(height: AppSpacing.md),
+                    FilledButton.icon(
+                      onPressed: _showEditProfileDialog,
+                      icon: const Icon(Icons.edit_outlined),
+                      label: const Text('Edit profile'),
+                      style: FilledButton.styleFrom(
+                        backgroundColor: AppColors.softBurgundy,
+                        foregroundColor: AppColors.burgundy,
+                      ),
+                    ),
+                  ],
                 ),
               ),
-              const SizedBox(height: 14),
-              Text(
-                _adminName,
-                style: theme.textTheme.titleLarge,
-              ),
-              const SizedBox(height: 4),
-              Text(
-                _adminEmail,
-                style: theme.textTheme.bodySmall,
-              ),
-              if (_adminPhone.isNotEmpty) ...[
-                const SizedBox(height: 2),
-                Text(
-                  _adminPhone,
-                  style: theme.textTheme.bodySmall,
-                ),
-              ],
-              const SizedBox(height: 20),
-              FilledButton.icon(
-                onPressed: _showEditProfileDialog,
-                icon: const Icon(Icons.edit_outlined),
-                label: const Text('Edit profile'),
-                style: FilledButton.styleFrom(
-                  backgroundColor: AppColors.softBurgundy,
-                  foregroundColor: AppColors.burgundy,
+              const SizedBox(height: AppSpacing.md),
+              AppCard(
+                padding: EdgeInsets.zero,
+                child: Column(
+                  children: [
+                    const ListTile(
+                      leading: Icon(
+                        Icons.business_outlined,
+                        color: AppColors.burgundy,
+                      ),
+                      title: Text('Business'),
+                      subtitle: Text('Tony Marapao Car Detailing Services'),
+                    ),
+                    const Divider(height: 1, color: AppColors.border),
+                    ListTile(
+                      leading: const Icon(
+                        Icons.verified_user_outlined,
+                        color: AppColors.burgundy,
+                      ),
+                      title: const Text('Account type'),
+                      subtitle: Text(roleLabel),
+                    ),
+                  ],
                 ),
               ),
-            ],
-          ),
-        ),
-        const SizedBox(height: 18),
-        const AppCard(
-          padding: EdgeInsets.zero,
-          child: Column(
-            children: [
-              ListTile(
-                leading: Icon(Icons.business_outlined, color: AppColors.burgundy),
-                title: Text('Business'),
-                subtitle: Text('Tony Marapao Car Detailing Services'),
-              ),
-              Divider(height: 1, color: AppColors.border),
-              ListTile(
-                leading: Icon(
-                  Icons.verified_user_outlined,
-                  color: AppColors.burgundy,
-                ),
-                title: Text('Account type'),
-                subtitle: Text('Administrator'),
-              ),
-            ],
-          ),
-        ),
         const SizedBox(height: 24),
         FilledButton.icon(
           onPressed: _confirmLogout,
@@ -227,29 +309,31 @@ class _ProfileScreenState extends State<ProfileScreen> {
     ),
     );
 
-    if (widget.embedded) return body;
+        if (widget.embedded) return body;
 
-    return Scaffold(
-      backgroundColor: AppColors.background,
-      appBar: AppBar(
-        leading: IconButton(
-          tooltip: 'Back',
-          icon: const Icon(Icons.arrow_back, color: AppColors.inkWarm),
-          onPressed: () => Navigator.pop(context),
-        ),
-        title: Text(
-          'Profile',
-          style: theme.textTheme.titleLarge,
-        ),
-        actions: [
-          IconButton(
-            tooltip: 'Log out',
-            icon: const Icon(Icons.logout, color: AppColors.danger),
-            onPressed: _confirmLogout,
+        return Scaffold(
+          backgroundColor: AppColors.background,
+          appBar: AppBar(
+            leading: IconButton(
+              tooltip: 'Back',
+              icon: const Icon(Icons.arrow_back, color: AppColors.inkWarm),
+              onPressed: () => Navigator.pop(context),
+            ),
+            title: Text(
+              'Profile',
+              style: theme.textTheme.titleLarge,
+            ),
+            actions: [
+              IconButton(
+                tooltip: 'Log out',
+                icon: const Icon(Icons.logout, color: AppColors.danger),
+                onPressed: _confirmLogout,
+              ),
+            ],
           ),
-        ],
-      ),
-      body: body,
+          body: body,
+        );
+      },
     );
   }
 }

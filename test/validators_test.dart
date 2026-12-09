@@ -131,5 +131,160 @@ void main() {
       expect(AppValidators.quantity('100000'), isNotNull);
       expect(AppValidators.quantity('1.5'), isNotNull);
     });
+
+    test('moneyAmount allows empty only when allowEmpty is true', () {
+      expect(AppValidators.moneyAmount('', allowEmpty: false), isNotNull);
+      expect(AppValidators.moneyAmount('   ', allowEmpty: false), isNotNull);
+      expect(
+        AppValidators.moneyAmount('', allowZero: true, allowEmpty: true),
+        isNull,
+      );
+      expect(
+        AppValidators.moneyAmount('   ', allowZero: true, allowEmpty: true),
+        isNull,
+      );
+      expect(
+        AppValidators.moneyAmount(
+          '500',
+          allowZero: true,
+          allowEmpty: true,
+          maxAllowed: 400,
+        ),
+        isNotNull,
+      );
+    });
+  });
+
+  group('AppValidators.requiredSelection', () {
+    test('rejects null, empty, and whitespace-only values', () {
+      expect(AppValidators.requiredSelection(null), isNotNull);
+      expect(AppValidators.requiredSelection(''), isNotNull);
+      expect(AppValidators.requiredSelection('   '), isNotNull);
+      expect(AppValidators.requiredSelection('Toyota'), isNull);
+    });
+  });
+
+  group('AppValidators.newPasswordDifferentFromCurrent', () {
+    test('rejects when new password matches current password', () {
+      expect(
+        AppValidators.newPasswordDifferentFromCurrent(
+          'Tmds@2026!',
+          'Tmds@2026!',
+          email: 'admin@tmds.com',
+        ),
+        isNotNull,
+      );
+      expect(
+        AppValidators.newPasswordDifferentFromCurrent(
+          'Tmds@2027!',
+          'Tmds@2026!',
+          email: 'admin@tmds.com',
+        ),
+        isNull,
+      );
+    });
+  });
+
+  group('AppValidators.dateRange', () {
+    test('accepts start <= end and rejects start > end', () {
+      final d1 = DateTime(2026, 1, 1);
+      final d2 = DateTime(2026, 1, 10);
+      expect(AppValidators.dateRange(null, d2), isNull);
+      expect(AppValidators.dateRange(d1, null), isNull);
+      expect(AppValidators.dateRange(d1, d1), isNull);
+      expect(AppValidators.dateRange(d1, d2), isNull);
+      expect(AppValidators.dateRange(d2, d1), isNotNull);
+    });
+  });
+
+  group('AppValidators.receiptPhotoFile', () {
+    test('accepts valid image extensions up to 5 MB and rejects others', () {
+      expect(AppValidators.receiptPhotoFile('receipt.jpg', 1024), isNull);
+      expect(AppValidators.receiptPhotoFile('receipt.JPEG', 1024), isNull);
+      expect(AppValidators.receiptPhotoFile('receipt.png', 1024), isNull);
+      expect(AppValidators.receiptPhotoFile('receipt.webp', 1024), isNull);
+      expect(AppValidators.receiptPhotoFile('receipt.heic', 1024), isNull);
+      expect(
+        AppValidators.receiptPhotoFile(
+          'receipt.jpg',
+          AppValidators.maxReceiptPhotoBytes,
+        ),
+        isNull,
+      );
+      expect(AppValidators.receiptPhotoFile('receipt.pdf', 1024), isNotNull);
+      expect(AppValidators.receiptPhotoFile('receipt.txt', 1024), isNotNull);
+      expect(
+        AppValidators.receiptPhotoFile(
+          'receipt.png',
+          AppValidators.maxReceiptPhotoBytes + 1,
+        ),
+        isNotNull,
+      );
+    });
+  });
+
+  group('AppValidators uniqueness & cross-field rules', () {
+    test('uniqueEmployeeName rejects duplicates ignoring case and spaces', () {
+      const existing = [
+        (id: 'juan_dela_cruz', name: 'Juan Dela Cruz'),
+        (id: 'maria_santos', name: 'Maria Santos'),
+      ];
+      expect(
+        AppValidators.uniqueEmployeeName('  juan   dela cruz ', existing),
+        isNotNull,
+      );
+      expect(
+        AppValidators.uniqueEmployeeName(
+          'Juan Dela Cruz',
+          existing,
+          excludeId: 'juan_dela_cruz',
+        ),
+        isNull,
+      );
+      expect(AppValidators.uniqueEmployeeName('Pedro Reyes', existing), isNull);
+    });
+
+    test('uniqueMasterServiceName rejects duplicates within same category', () {
+      const existing = [
+        (id: 'ms_1', name: 'Ceramic Coating', category: 'Car Detailer'),
+      ];
+      expect(
+        AppValidators.uniqueMasterServiceName(
+          '  ceramic   coating ',
+          'Car Detailer',
+          existing,
+        ),
+        isNotNull,
+      );
+      expect(
+        AppValidators.uniqueMasterServiceName(
+          'Ceramic Coating',
+          'Master Detailer',
+          existing,
+        ),
+        isNull,
+      );
+      expect(
+        AppValidators.uniqueMasterServiceName(
+          'Ceramic Coating',
+          'Car Detailer',
+          existing,
+          excludeId: 'ms_1',
+        ),
+        isNull,
+      );
+    });
+
+    test('uniqueProductName rejects duplicates in the same record', () {
+      final names = ['Microfiber Towel', 'Car Shampoo', '  microfiber towel '];
+      expect(AppValidators.uniqueProductName(names[0], 0, names), isNotNull);
+      expect(AppValidators.uniqueProductName(names[1], 1, names), isNull);
+    });
+
+    test('payoutAmount requires >0 when no jobs selected, allows 0 with jobs', () {
+      expect(AppValidators.payoutAmount('0', selectedJobsCount: 0), isNotNull);
+      expect(AppValidators.payoutAmount('0', selectedJobsCount: 1), isNull);
+      expect(AppValidators.payoutAmount('500', selectedJobsCount: 0), isNull);
+    });
   });
 }

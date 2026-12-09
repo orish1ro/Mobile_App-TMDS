@@ -11,6 +11,7 @@ import '../../services/app_data.dart';
 import '../../widgets/app_card.dart';
 import '../../widgets/app_dialogs.dart';
 import '../../widgets/app_snackbar.dart';
+import '../../widgets/form_helpers.dart';
 import '../../widgets/page_container.dart';
 
 class AddMaterialScreen extends StatefulWidget {
@@ -24,11 +25,17 @@ class AddMaterialScreen extends StatefulWidget {
 
 class _AddMaterialScreenState extends State<AddMaterialScreen> {
   final _formKey = GlobalKey<FormState>();
+  final _nameFocus = FocusNode();
+  final _supplierFocus = FocusNode();
+  final _priceFocus = FocusNode();
   late final TextEditingController _receiptNameCtrl;
   late final TextEditingController _overallPriceCtrl;
   late final TextEditingController _supplierCtrl;
 
   String? receiptPath;
+  String? _photoError;
+  String? _productsError;
+  bool _isSaving = false;
   List<MaterialProduct> _products = [];
 
   @override
@@ -87,7 +94,50 @@ class _AddMaterialScreenState extends State<AddMaterialScreen> {
   }
 
   void _save() {
-    if (!_formKey.currentState!.validate()) return;
+    if (_isSaving) return;
+    final formValid = AppFormHelpers.validateAndFocusFirstInvalid(
+      _formKey,
+      [
+        (
+          node: _nameFocus,
+          isInvalid: () =>
+              AppValidators.catalogName(
+                _receiptNameCtrl.text,
+                label: 'Record name',
+              ) !=
+              null,
+        ),
+        (
+          node: _supplierFocus,
+          isInvalid: () =>
+              AppValidators.catalogName(
+                _supplierCtrl.text,
+                label: 'Supplier',
+                required: false,
+              ) !=
+              null,
+        ),
+        (
+          node: _priceFocus,
+          isInvalid: () =>
+              AppValidators.moneyAmount(
+                _overallPriceCtrl.text,
+                label: 'Overall price',
+              ) !=
+              null,
+        ),
+      ],
+    );
+    if (_products.isEmpty) {
+      setState(() => _productsError = 'Add at least one product');
+      return;
+    }
+    if (!formValid) return;
+
+    setState(() {
+      _isSaving = true;
+      _productsError = null;
+    });
 
     final data = AppData.instance;
     final overallPrice =
@@ -155,15 +205,17 @@ class _AddMaterialScreenState extends State<AddMaterialScreen> {
           keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
           padding: const EdgeInsets.all(AppSpacing.xl),
           children: [
+            const FormRequiredLegend(),
             TextFormField(
               controller: _receiptNameCtrl,
+              focusNode: _nameFocus,
               textCapitalization: TextCapitalization.words,
               textInputAction: TextInputAction.next,
               maxLength: 80,
+              buildCounter: AppFormHelpers.buildCounterNearLimit,
               decoration: const InputDecoration(
                 labelText: 'Receipt / Record Name *',
                 hintText: 'e.g. Hardware Store Supplies',
-                counterText: '',
               ),
               validator: (v) =>
                   AppValidators.catalogName(v, label: 'Record name'),
@@ -171,13 +223,14 @@ class _AddMaterialScreenState extends State<AddMaterialScreen> {
             const SizedBox(height: 14),
             TextFormField(
               controller: _supplierCtrl,
+              focusNode: _supplierFocus,
               textCapitalization: TextCapitalization.words,
               textInputAction: TextInputAction.next,
               maxLength: 80,
+              buildCounter: AppFormHelpers.buildCounterNearLimit,
               decoration: const InputDecoration(
                 labelText: 'Supplier (Optional)',
                 hintText: 'e.g. Ace Hardware',
-                counterText: '',
               ),
               validator: (v) => AppValidators.catalogName(
                 v,
@@ -188,6 +241,7 @@ class _AddMaterialScreenState extends State<AddMaterialScreen> {
             const SizedBox(height: 14),
             TextFormField(
               controller: _overallPriceCtrl,
+              focusNode: _priceFocus,
               keyboardType: const TextInputType.numberWithOptions(
                 decimal: true,
               ),
@@ -286,7 +340,10 @@ class _AddMaterialScreenState extends State<AddMaterialScreen> {
                         IconButton(
                           icon: const Icon(Icons.close, size: 18),
                           tooltip: 'Remove photo',
-                          onPressed: () => setState(() => receiptPath = null),
+                          onPressed: () => setState(() {
+                            receiptPath = null;
+                            _photoError = null;
+                          }),
                         ),
                       ],
                     ],
@@ -294,12 +351,32 @@ class _AddMaterialScreenState extends State<AddMaterialScreen> {
                   const SizedBox(height: AppSpacing.md),
                   FilledButton(
                     onPressed: () async {
-                      final picker = ImagePicker();
-                      final image = await picker.pickImage(
-                        source: ImageSource.gallery,
-                      );
-                      if (image != null && mounted) {
-                        setState(() => receiptPath = image.path);
+                      try {
+                        final picker = ImagePicker();
+                        final image = await picker.pickImage(
+                          source: ImageSource.gallery,
+                        );
+                        if (image == null || !context.mounted) return;
+                        final bytesLen = await image.length();
+                        final err = AppValidators.receiptPhotoFile(
+                          image.name,
+                          bytesLen,
+                        );
+                        if (!context.mounted) return;
+                        if (err != null) {
+                          setState(() => _photoError = err);
+                          AppSnackbar.showError(context, err);
+                          return;
+                        }
+                        setState(() {
+                          receiptPath = image.path;
+                          _photoError = null;
+                        });
+                      } catch (_) {
+                        if (!context.mounted) return;
+                        const msg = 'Could not load the selected image.';
+                        setState(() => _photoError = msg);
+                        AppSnackbar.showError(context, msg);
                       }
                     },
                     style: FilledButton.styleFrom(
@@ -312,6 +389,15 @@ class _AddMaterialScreenState extends State<AddMaterialScreen> {
                           : 'Change receipt photo',
                     ),
                   ),
+                  if (_photoError != null) ...[
+                    const SizedBox(height: 6),
+                    Text(
+                      _photoError!,
+                      style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                        color: AppColors.danger,
+                      ),
+                    ),
+                  ],
                 ],
               ),
             ),
@@ -322,93 +408,104 @@ class _AddMaterialScreenState extends State<AddMaterialScreen> {
             ),
             const SizedBox(height: 8),
             AppCard(
-              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 8),
-              child: SingleChildScrollView(
-                scrollDirection: Axis.horizontal,
-                child: ConstrainedBox(
-                  constraints: BoxConstraints(
-                    minWidth: MediaQuery.of(context).size.width - 52,
-                  ),
-                  child: DataTable(
-                  columnSpacing: 16,
-                  headingRowHeight: 40,
-                  dataRowMinHeight: 60,
-                  dataRowMaxHeight: 60,
-                  columns: const [
-                    DataColumn(label: Text('Product Name *')),
-                    DataColumn(label: Text('Qty *')),
-                    DataColumn(label: Text('Action')),
+              padding: const EdgeInsets.all(AppSpacing.md),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  for (int index = 0; index < _products.length; index++) ...[
+                    if (index > 0) const SizedBox(height: AppSpacing.md),
+                    Builder(
+                      builder: (context) {
+                        final p = _products[index];
+                        return Row(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Expanded(
+                              flex: 3,
+                              child: TextFormField(
+                                initialValue: p.name,
+                                textCapitalization: TextCapitalization.words,
+                                textInputAction: TextInputAction.next,
+                                maxLength: 80,
+                                buildCounter:
+                                    AppFormHelpers.buildCounterNearLimit,
+                                decoration: const InputDecoration(
+                                  labelText: 'Product Name *',
+                                  hintText: 'Item name',
+                                ),
+                                onChanged: (val) => p.name = val,
+                                validator: (v) =>
+                                    AppValidators.uniqueProductName(
+                                      v,
+                                      index,
+                                      _products.map((e) => e.name).toList(),
+                                    ),
+                              ),
+                            ),
+                            const SizedBox(width: AppSpacing.sm),
+                            Expanded(
+                              flex: 1,
+                              child: TextFormField(
+                                initialValue: p.quantity.toString(),
+                                keyboardType: TextInputType.number,
+                                inputFormatters: AppFormatters.digitsOnly(
+                                  maxLength: 5,
+                                ),
+                                decoration: const InputDecoration(
+                                  labelText: 'Qty *',
+                                  hintText: 'Qty',
+                                ),
+                                onChanged: (val) =>
+                                    p.quantity = int.tryParse(val) ?? 1,
+                                validator: (v) =>
+                                    AppValidators.quantity(v, label: 'Qty'),
+                              ),
+                            ),
+                            if (_products.length > 1) ...[
+                              const SizedBox(width: AppSpacing.xs),
+                              IconButton(
+                                tooltip: 'Remove product',
+                                icon: const Icon(
+                                  Icons.remove_circle_outline,
+                                  color: AppColors.danger,
+                                ),
+                                onPressed: () => _removeProduct(index),
+                              ),
+                            ],
+                          ],
+                        );
+                      },
+                    ),
                   ],
-                  rows: List.generate(_products.length, (index) {
-                    final p = _products[index];
-                    return DataRow(
-                      cells: [
-                        DataCell(
-                          SizedBox(
-                            width: 180,
-                            child: TextFormField(
-                              initialValue: p.name,
-                              textCapitalization: TextCapitalization.words,
-                              decoration: const InputDecoration(
-                                hintText: 'Item name',
-                              ),
-                              onChanged: (val) => p.name = val,
-                              validator: (v) => AppValidators.catalogName(
-                                v,
-                                label: 'Product name',
-                              ),
-                            ),
-                          ),
-                        ),
-                        DataCell(
-                          SizedBox(
-                            width: 80,
-                            child: TextFormField(
-                              initialValue: p.quantity.toString(),
-                              keyboardType: TextInputType.number,
-                              inputFormatters:
-                                AppFormatters.digitsOnly(maxLength: 5),
-                              decoration: const InputDecoration(
-                                hintText: 'Qty',
-                              ),
-                              onChanged: (val) =>
-                                  p.quantity = int.tryParse(val) ?? 1,
-                              validator: (v) =>
-                                  AppValidators.quantity(v, label: 'Qty'),
-                            ),
-                          ),
-                        ),
-                        DataCell(
-                          _products.length > 1
-                              ? IconButton(
-                                  tooltip: 'Remove product',
-                                  icon: const Icon(
-                                    Icons.remove_circle_outline,
-                                    color: AppColors.danger,
-                                  ),
-                                  onPressed: () => _removeProduct(index),
-                                )
-                              : const SizedBox.shrink(),
-                        ),
-                      ],
-                    );
-                  }),
-                ),
+                ],
               ),
             ),
-            ),
+            if (_productsError != null) ...[
+              const SizedBox(height: 6),
+              Text(
+                _productsError!,
+                style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                  color: AppColors.danger,
+                ),
+              ),
+            ],
             const SizedBox(height: AppSpacing.md),
             Align(
               alignment: Alignment.centerLeft,
               child: TextButton.icon(
-                onPressed: _addProduct,
+                onPressed: () {
+                  _addProduct();
+                  if (_productsError != null) {
+                    setState(() => _productsError = null);
+                  }
+                },
                 icon: const Icon(Icons.add),
                 label: const Text('Add product'),
               ),
             ),
             const SizedBox(height: 32),
             FilledButton(
-              onPressed: _save,
+              onPressed: _isSaving ? null : _save,
               child: const Text('Save Material Record'),
             ),
             const SizedBox(height: 40),
